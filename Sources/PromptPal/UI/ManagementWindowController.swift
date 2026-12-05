@@ -6,12 +6,18 @@ import SwiftUI
 public final class ManagementWindowController {
     private let store: PromptStore
     private let hotKeyManager: HotKeyManager
+    private let voiceInputController: VoiceInputController
     private let navState = ManagementNavigationState()
     private var window: NSWindow?
 
-    public init(store: PromptStore, hotKeyManager: HotKeyManager) {
+    init(
+        store: PromptStore,
+        hotKeyManager: HotKeyManager,
+        voiceInputController: VoiceInputController
+    ) {
         self.store = store
         self.hotKeyManager = hotKeyManager
+        self.voiceInputController = voiceInputController
     }
 
     public func show(initialTab: ManagementTab = .prompts, createNew: Bool = false) {
@@ -34,6 +40,7 @@ public final class ManagementWindowController {
         let view = ManagementView(
             store: store,
             hotKeyManager: hotKeyManager,
+            voiceInputController: voiceInputController,
             navState: navState
         )
         let hostingController = NSHostingController(rootView: view)

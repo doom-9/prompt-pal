@@ -1,14 +1,24 @@
+import AVFoundation
 import PromptPalCore
 import ServiceManagement
 import SwiftUI
 
 struct SettingsView: View {
     let hotKeyManager: HotKeyManager
+    @ObservedObject var voiceInputController: VoiceInputController
 
     @State private var currentHotKey: HotKeyConfig = HotKeyConfig.load()
     @State private var hotKeyError: String?
     @State private var launchAtLogin: Bool = SMAppService.mainApp.status == .enabled
     @State private var launchError: String?
+
+    @State private var voiceEnabled: Bool = true
+    @State private var omlxBaseURL: String = VoiceInputConfig.default.baseURL
+    @State private var omlxAPIKey: String = VoiceInputConfig.default.apiKey
+    @State private var omlxModel: String = VoiceInputConfig.default.model
+    @State private var voiceLanguage: String = VoiceInputConfig.default.language
+    @State private var holdDelayMs: Double = Double(VoiceInputConfig.default.holdDelayMs)
+    @State private var restoreClipboard: Bool = VoiceInputConfig.default.restoreClipboard
 
     var body: some View {
         Form {
@@ -29,6 +39,90 @@ struct SettingsView: View {
                     Text(hotKeyError)
                         .font(.caption)
                         .foregroundStyle(.red)
+                }
+            }
+
+            Section("语音输入（按住 ⌥ 录音，松开自动上屏）") {
+                Toggle("启用按住 Option 语音输入", isOn: $voiceEnabled)
+                    .onChange(of: voiceEnabled) { _, _ in saveVoiceConfig() }
+
+                TextField("oMLX 服务地址", text: $omlxBaseURL)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { saveVoiceConfig() }
+                    .onChange(of: omlxBaseURL) { _, _ in saveVoiceConfig() }
+
+                SecureField("API Key（留空自动读取本机 ~/.omlx/settings.json）", text: $omlxAPIKey)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { saveVoiceConfig() }
+                    .onChange(of: omlxAPIKey) { _, _ in saveVoiceConfig() }
+
+                TextField("识别模型", text: $omlxModel)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { saveVoiceConfig() }
+                    .onChange(of: omlxModel) { _, _ in saveVoiceConfig() }
+
+                Picker("识别语言", selection: $voiceLanguage) {
+                    Text("自动检测").tag("")
+                    Text("中文 (zh)").tag("zh")
+                    Text("英文 (en)").tag("en")
+                    Text("粤语 (yue)").tag("yue")
+                    Text("日文 (ja)").tag("ja")
+                }
+                .onChange(of: voiceLanguage) { _, _ in saveVoiceConfig() }
+
+                HStack {
+                    Text("长按触发延迟（防 ⌥+Space 误触）")
+                    Spacer()
+                    Slider(value: $holdDelayMs, in: 150...500, step: 25)
+                        .frame(width: 150)
+                        .onChange(of: holdDelayMs) { _, _ in saveVoiceConfig() }
+                    Text("\(Int(holdDelayMs)) ms")
+                        .monospacedDigit()
+                        .frame(width: 54, alignment: .trailing)
+                }
+
+                Toggle("粘贴后恢复原剪贴板内容", isOn: $restoreClipboard)
+                    .onChange(of: restoreClipboard) { _, _ in saveVoiceConfig() }
+
+                HStack {
+                    Label(
+                        voiceInputController.hasAccessibilityPermission
+                            ? (voiceInputController.isMonitorActive ? "辅助功能与监听：运行中" : "辅助功能已授权，监听未启动（请尝试重启应用）")
+                            : "辅助功能权限：未授权（监听 ⌥ 与自动粘贴需要）",
+                        systemImage: (voiceInputController.hasAccessibilityPermission && voiceInputController.isMonitorActive)
+                            ? "checkmark.circle.fill"
+                            : "exclamationmark.triangle.fill"
+                    )
+                    .foregroundStyle((voiceInputController.hasAccessibilityPermission && voiceInputController.isMonitorActive) ? .green : .orange)
+                    .font(.caption)
+                    Spacer()
+                    if !voiceInputController.hasAccessibilityPermission {
+                        Button("请求权限") {
+                            voiceInputController.requestAccessibilityPermission()
+                        }
+                        .font(.caption)
+                    } else if !voiceInputController.isMonitorActive {
+                        Button("重试启动") {
+                            voiceInputController.start()
+                        }
+                        .font(.caption)
+                    }
+                }
+
+                HStack {
+                    Label(
+                        voiceInputController.microphoneStatus == .authorized ? "麦克风权限：已授权" : "麦克风权限：未授权",
+                        systemImage: voiceInputController.microphoneStatus == .authorized ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
+                    )
+                    .foregroundStyle(voiceInputController.microphoneStatus == .authorized ? .green : .orange)
+                    .font(.caption)
+                    Spacer()
+                    if voiceInputController.microphoneStatus != .authorized {
+                        Button("请求权限") {
+                            voiceInputController.requestMicrophonePermission()
+                        }
+                        .font(.caption)
+                    }
                 }
             }
 
@@ -54,6 +148,34 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .padding()
+        .onAppear {
+            loadVoiceConfig()
+            voiceInputController.refreshPermissions()
+        }
+    }
+
+    private func loadVoiceConfig() {
+        let cfg = voiceInputController.config
+        voiceEnabled = cfg.enabled
+        omlxBaseURL = cfg.baseURL
+        omlxAPIKey = cfg.apiKey
+        omlxModel = cfg.model
+        voiceLanguage = cfg.language
+        holdDelayMs = Double(cfg.holdDelayMs)
+        restoreClipboard = cfg.restoreClipboard
+    }
+
+    private func saveVoiceConfig() {
+        let updated = VoiceInputConfig(
+            enabled: voiceEnabled,
+            baseURL: omlxBaseURL,
+            apiKey: omlxAPIKey,
+            model: omlxModel,
+            language: voiceLanguage,
+            holdDelayMs: Int(holdDelayMs),
+            restoreClipboard: restoreClipboard
+        )
+        voiceInputController.applyConfig(updated)
     }
 
     private func applyHotKey(_ newConfig: HotKeyConfig) {

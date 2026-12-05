@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var store: PromptStore!
     private var hotKeyManager: HotKeyManager!
+    private var voiceInputController: VoiceInputController!
     private var floatingPanelController: FloatingPanelController!
     private var managementWindowController: ManagementWindowController!
 
@@ -13,12 +14,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.accessory)
 
         store = PromptStore()
+        voiceInputController = VoiceInputController()
         hotKeyManager = HotKeyManager { [weak self] in
+            self?.voiceInputController.notifyHotKeyTriggered()
             self?.floatingPanelController.toggle()
         }
         managementWindowController = ManagementWindowController(
             store: store,
-            hotKeyManager: hotKeyManager
+            hotKeyManager: hotKeyManager,
+            voiceInputController: voiceInputController
         )
         floatingPanelController = FloatingPanelController(
             store: store,
@@ -49,10 +53,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.alertStyle = .warning
             alert.runModal()
         }
+
+        voiceInputController.start()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         store?.flushPendingSave()
+        voiceInputController?.stop()
         hotKeyManager?.unregister()
     }
 
