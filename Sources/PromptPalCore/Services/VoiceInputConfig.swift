@@ -8,6 +8,7 @@ public struct VoiceInputConfig: Codable, Equatable, Sendable {
     public var language: String
     public var holdDelayMs: Int
     public var restoreClipboard: Bool
+    public var pauseMediaDuringRecording: Bool
 
     private static let defaultsKey = "PromptPal.VoiceInputConfig"
 
@@ -18,7 +19,8 @@ public struct VoiceInputConfig: Codable, Equatable, Sendable {
         model: String = "Qwen3-ASR-1.7B-8bit",
         language: String = "",
         holdDelayMs: Int = 250,
-        restoreClipboard: Bool = true
+        restoreClipboard: Bool = true,
+        pauseMediaDuringRecording: Bool = true
     ) {
         self.enabled = enabled
         self.baseURL = baseURL
@@ -27,6 +29,7 @@ public struct VoiceInputConfig: Codable, Equatable, Sendable {
         self.language = language
         self.holdDelayMs = holdDelayMs
         self.restoreClipboard = restoreClipboard
+        self.pauseMediaDuringRecording = pauseMediaDuringRecording
     }
 
     public init(from decoder: Decoder) throws {
@@ -38,6 +41,7 @@ public struct VoiceInputConfig: Codable, Equatable, Sendable {
         language = try container.decodeIfPresent(String.self, forKey: .language) ?? ""
         holdDelayMs = try container.decodeIfPresent(Int.self, forKey: .holdDelayMs) ?? 250
         restoreClipboard = try container.decodeIfPresent(Bool.self, forKey: .restoreClipboard) ?? true
+        pauseMediaDuringRecording = try container.decodeIfPresent(Bool.self, forKey: .pauseMediaDuringRecording) ?? true
     }
 
     public static let `default` = VoiceInputConfig()

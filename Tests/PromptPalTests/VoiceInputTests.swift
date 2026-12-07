@@ -91,12 +91,29 @@ final class VoiceInputTests: XCTestCase {
             model: "mlx-community/Qwen3-ASR-1.7B-bf16",
             language: "zh",
             holdDelayMs: 325,
-            restoreClipboard: false
+            restoreClipboard: false,
+            pauseMediaDuringRecording: false
         )
         custom.save(to: defaults)
 
         let loaded = VoiceInputConfig.load(from: defaults)
         XCTAssertEqual(loaded, custom)
+    }
+
+    func testVoiceInputConfigLegacyDecodeDefaultsPauseMediaToTrue() throws {
+        let legacyJSON = """
+        {
+            "enabled": true,
+            "baseURL": "http://127.0.0.1:8000",
+            "apiKey": "",
+            "model": "Qwen3-ASR-1.7B-8bit",
+            "language": "",
+            "holdDelayMs": 250,
+            "restoreClipboard": true
+        }
+        """
+        let decoded = try JSONDecoder().decode(VoiceInputConfig.self, from: Data(legacyJSON.utf8))
+        XCTAssertTrue(decoded.pauseMediaDuringRecording)
     }
 
     func testWAVHeaderFormat() {
