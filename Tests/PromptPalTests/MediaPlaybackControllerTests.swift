@@ -13,7 +13,8 @@ private final class MockAudioOutputDetector: AudioOutputDetecting, @unchecked Se
     }
 }
 
-private final class MockMediaCommandSender: MediaCommandSending, @unchecked Sendable {
+@MainActor
+private final class MockMediaCommandSender: MediaCommandSending {
     var pauseResult: Bool = true
     var playResult: Bool = true
     private(set) var pauseCount: Int = 0
@@ -30,7 +31,34 @@ private final class MockMediaCommandSender: MediaCommandSending, @unchecked Send
     }
 }
 
+@MainActor
 final class MediaPlaybackControllerTests: XCTestCase {
+    func testCoreAudioFilterIgnoresOwnPIDAndUnknownPID() {
+        let currentPID: pid_t = 4242
+
+        XCTAssertFalse(
+            CoreAudioOutputDetector.hasOtherRunningProcess(
+                entries: [
+                    (isRunningOutput: true, pid: currentPID),
+                    (isRunningOutput: true, pid: nil),
+                    (isRunningOutput: false, pid: 9999)
+                ],
+                currentPID: currentPID
+            )
+        )
+
+        XCTAssertTrue(
+            CoreAudioOutputDetector.hasOtherRunningProcess(
+                entries: [
+                    (isRunningOutput: true, pid: currentPID),
+                    (isRunningOutput: true, pid: nil),
+                    (isRunningOutput: true, pid: 9999)
+                ],
+                currentPID: currentPID
+            )
+        )
+    }
+
     func testPauseAndResumeWhenOtherProcessIsOutputtingAudio() {
         let detector = MockAudioOutputDetector(outputting: true)
         let sender = MockMediaCommandSender()

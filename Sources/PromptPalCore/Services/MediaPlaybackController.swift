@@ -7,13 +7,26 @@ public protocol AudioOutputDetecting: Sendable {
     func isOtherProcessOutputtingAudio() -> Bool
 }
 
-public protocol MediaCommandSending: Sendable {
+@MainActor
+public protocol MediaCommandSending {
     func sendPause() -> Bool
     func sendPlay() -> Bool
 }
 
 public struct CoreAudioOutputDetector: AudioOutputDetecting {
     public init() {}
+
+    static func hasOtherRunningProcess(
+        entries: [(isRunningOutput: Bool, pid: pid_t?)],
+        currentPID: pid_t
+    ) -> Bool {
+        entries.contains { entry in
+            guard entry.isRunningOutput, let pid = entry.pid else {
+                return false
+            }
+            return pid != currentPID
+        }
+    }
 
     public func isOtherProcessOutputtingAudio() -> Bool {
         guard #available(macOS 14.2, *) else {
@@ -53,6 +66,7 @@ public struct CoreAudioOutputDetector: AudioOutputDetecting {
             return false
         }
 
+        let actualCount = Int(dataSize) / MemoryLayout<AudioObjectID>.size
         var runningOutputAddress = AudioObjectPropertyAddress(
             mSelector: kAudioProcessPropertyIsRunningOutput,
             mScope: kAudioObjectPropertyScopeGlobal,
@@ -64,7 +78,10 @@ public struct CoreAudioOutputDetector: AudioOutputDetecting {
             mElement: kAudioObjectPropertyElementMain
         )
 
-        for objectID in processIDs {
+        var entries: [(isRunningOutput: Bool, pid: pid_t?)] = []
+        entries.reserveCapacity(actualCount)
+
+        for objectID in processIDs.prefix(actualCount) {
             var isRunningOutput: UInt32 = 0
             var runningSize = UInt32(MemoryLayout<UInt32>.size)
             let runningStatus = AudioObjectGetPropertyData(
@@ -89,25 +106,22 @@ public struct CoreAudioOutputDetector: AudioOutputDetecting {
                 &pidSize,
                 &pid
             )
-            if pidStatus == noErr && pid == currentPID {
-                continue
-            }
-
-            return true
+            entries.append((isRunningOutput: true, pid: pidStatus == noErr ? pid : nil))
         }
 
-        return false
+        return Self.hasOtherRunningProcess(entries: entries, currentPID: currentPID)
     }
 }
 
-public final class SystemMediaCommandSender: MediaCommandSending, @unchecked Sendable {
+@MainActor
+public final class SystemMediaCommandSender: MediaCommandSending {
     private typealias MRMediaRemoteSendCommandFunc = @convention(c) (UInt32, UnsafeRawPointer?) -> DarwinBoolean
 
     private static let kMRPlay: UInt32 = 0
     private static let kMRPause: UInt32 = 1
     private static let nxKeyTypePlay: Int = 16
 
-    private let mediaRemoteHandle: UnsafeMutableRawPointer?
+    nonisolated(unsafe) private let mediaRemoteHandle: UnsafeMutableRawPointer?
     private let sendCommandFn: MRMediaRemoteSendCommandFunc?
 
     public init() {
@@ -162,11 +176,13 @@ public final class SystemMediaCommandSender: MediaCommandSending, @unchecked Sen
         ), let cgEvent = event.cgEvent else {
             return false
         }
+        cgEvent.flags = []
         cgEvent.post(tap: .cghidEventTap)
         return true
     }
 }
 
+@MainActor
 public final class MediaPlaybackController {
     private let detector: any AudioOutputDetecting
     private let sender: any MediaCommandSending
