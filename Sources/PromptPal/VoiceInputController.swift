@@ -19,6 +19,7 @@ final class VoiceInputController: ObservableObject {
 
     private let monitor: OptionHoldMonitor
     private let recorder = AudioRecorderService()
+    private let mediaController = MediaPlaybackController()
     private let transcriptionService = OMLXTranscriptionService()
     private let hud = VoiceHUDController()
 
@@ -58,6 +59,7 @@ final class VoiceInputController: ObservableObject {
         recordingIntercepted = false
         monitor.stop()
         recorder.cancelRecording()
+        mediaController.resumeIfPaused()
         voiceState = .hidden
         hud.hide()
         isMonitorActive = false
@@ -156,6 +158,10 @@ final class VoiceInputController: ObservableObject {
         activeTranscriptionTask?.cancel()
         activeTranscriptionTask = nil
 
+        if config.pauseMediaDuringRecording {
+            mediaController.pauseIfPlaying()
+        }
+
         do {
             try recorder.startRecording()
             voiceState = .recording(level: 0)
@@ -165,12 +171,14 @@ final class VoiceInputController: ObservableObject {
                 hud.hide()
             }
         } catch {
+            mediaController.resumeIfPaused()
             presentVoiceError(error.localizedDescription, intercepted: intercepted)
         }
     }
 
     private func handleCancelRecording() {
         recorder.cancelRecording()
+        mediaController.resumeIfPaused()
         recordingIntercepted = false
         voiceState = .hidden
         hud.hide()
@@ -180,6 +188,7 @@ final class VoiceInputController: ObservableObject {
         let intercepted = recordingIntercepted
         let audioURL: URL
         do {
+            defer { mediaController.resumeIfPaused() }
             audioURL = try recorder.stopRecording()
         } catch AudioRecorderError.recordingTooShort {
             recordingIntercepted = false

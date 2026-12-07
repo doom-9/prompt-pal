@@ -28,6 +28,7 @@ struct SettingsView: View {
     @State private var voiceLanguage: String = VoiceInputConfig.default.language
     @State private var holdDelayMs: Double = Double(VoiceInputConfig.default.holdDelayMs)
     @State private var restoreClipboard: Bool = VoiceInputConfig.default.restoreClipboard
+    @State private var pauseMediaDuringRecording: Bool = VoiceInputConfig.default.pauseMediaDuringRecording
 
     var body: some View {
         Form {
@@ -132,6 +133,9 @@ struct SettingsView: View {
 
                 Toggle("粘贴后恢复原剪贴板内容", isOn: $restoreClipboard)
                     .onChange(of: restoreClipboard) { _, _ in saveVoiceConfig() }
+
+                Toggle("录音时自动暂停媒体播放", isOn: $pauseMediaDuringRecording)
+                    .onChange(of: pauseMediaDuringRecording) { _, _ in saveVoiceConfig() }
 
                 HStack {
                     Label(
@@ -250,6 +254,7 @@ struct SettingsView: View {
         voiceLanguage = cfg.language
         holdDelayMs = Double(cfg.holdDelayMs)
         restoreClipboard = cfg.restoreClipboard
+        pauseMediaDuringRecording = cfg.pauseMediaDuringRecording
     }
 
     private func saveVoiceConfig() {
@@ -260,7 +265,8 @@ struct SettingsView: View {
             model: omlxModel,
             language: voiceLanguage,
             holdDelayMs: Int(holdDelayMs),
-            restoreClipboard: restoreClipboard
+            restoreClipboard: restoreClipboard,
+            pauseMediaDuringRecording: pauseMediaDuringRecording
         )
         voiceInputController.applyConfig(updated)
     }
