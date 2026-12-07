@@ -18,6 +18,11 @@ public struct HotKeyConfig: Codable, Equatable, Sendable {
         carbonModifiers: UInt32(optionKey)
     )
 
+    public static let defaultQuickAskHotKey = HotKeyConfig(
+        keyCode: UInt32(kVK_ANSI_A),
+        carbonModifiers: UInt32(optionKey)
+    )
+
     public var displayString: String {
         var mods = ""
         if carbonModifiers & UInt32(controlKey) != 0 { mods += "⌃" }
@@ -29,16 +34,28 @@ public struct HotKeyConfig: Codable, Equatable, Sendable {
     }
 
     public static func load(from defaults: UserDefaults = .standard) -> HotKeyConfig {
-        guard let data = defaults.data(forKey: defaultsKey),
+        load(forKey: defaultsKey, default: defaultHotKey, from: defaults)
+    }
+
+    public static func load(
+        forKey key: String,
+        default fallback: HotKeyConfig,
+        from defaults: UserDefaults = .standard
+    ) -> HotKeyConfig {
+        guard let data = defaults.data(forKey: key),
               let config = try? JSONDecoder().decode(HotKeyConfig.self, from: data) else {
-            return defaultHotKey
+            return fallback
         }
         return config
     }
 
     public func save(to defaults: UserDefaults = .standard) {
+        save(forKey: Self.defaultsKey, to: defaults)
+    }
+
+    public func save(forKey key: String, to defaults: UserDefaults = .standard) {
         if let data = try? JSONEncoder().encode(self) {
-            defaults.set(data, forKey: Self.defaultsKey)
+            defaults.set(data, forKey: key)
         }
     }
 

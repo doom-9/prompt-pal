@@ -37,12 +37,13 @@ private final class CarbonHotKeyStorage: @unchecked Sendable {
 @MainActor
 public final class HotKeyManager {
     private let storage = CarbonHotKeyStorage()
+    private let hotKeyID: UInt32
     private let onHotKeyPressed: @MainActor () -> Void
 
     private static let hotKeySignature: OSType = 0x5050414C // "PPAL"
-    private static let hotKeyID: UInt32 = 1
 
-    public init(onHotKeyPressed: @escaping @MainActor () -> Void) {
+    public init(hotKeyID: UInt32 = 1, onHotKeyPressed: @escaping @MainActor () -> Void) {
+        self.hotKeyID = hotKeyID
         self.onHotKeyPressed = onHotKeyPressed
     }
 
@@ -71,12 +72,12 @@ public final class HotKeyManager {
                         nil,
                         &pressedID
                     )
+                    let manager = Unmanaged<HotKeyManager>.fromOpaque(userData).takeUnretainedValue()
                     guard status == noErr,
                           pressedID.signature == HotKeyManager.hotKeySignature,
-                          pressedID.id == HotKeyManager.hotKeyID else {
+                          pressedID.id == manager.hotKeyID else {
                         return OSStatus(eventNotHandledErr)
                     }
-                    let manager = Unmanaged<HotKeyManager>.fromOpaque(userData).takeUnretainedValue()
                     Task { @MainActor in
                         manager.onHotKeyPressed()
                     }
@@ -93,7 +94,7 @@ public final class HotKeyManager {
             storage.eventHandlerRef = handlerRef
         }
 
-        let id = EventHotKeyID(signature: Self.hotKeySignature, id: Self.hotKeyID)
+        let id = EventHotKeyID(signature: Self.hotKeySignature, id: hotKeyID)
         var ref: EventHotKeyRef?
         let regStatus = RegisterEventHotKey(
             config.keyCode,

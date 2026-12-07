@@ -5,10 +5,19 @@ import SwiftUI
 
 struct SettingsView: View {
     let hotKeyManager: HotKeyManager
+    let quickAskHotKeyManager: HotKeyManager
     @ObservedObject var voiceInputController: VoiceInputController
+    let onQuickAskConfigChanged: (QuickAskConfig) -> Void
 
     @State private var currentHotKey: HotKeyConfig = HotKeyConfig.load()
     @State private var hotKeyError: String?
+    @State private var quickAskHotKey: HotKeyConfig = QuickAskConfig.load().hotKey
+    @State private var quickAskHotKeyError: String?
+    @State private var quickAskBaseURL: String = QuickAskConfig.default.baseURL
+    @State private var quickAskAPIKey: String = QuickAskConfig.default.apiKey
+    @State private var quickAskModel: String = QuickAskConfig.default.model
+    @State private var quickAskSystemPrompt: String = QuickAskConfig.default.systemPrompt
+
     @State private var launchAtLogin: Bool = SMAppService.mainApp.status == .enabled
     @State private var launchError: String?
 
@@ -40,6 +49,46 @@ struct SettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.red)
                 }
+
+                HStack {
+                    Text("呼出本地大模型速问浮窗")
+                    Spacer()
+                    HotKeyRecorderView(config: quickAskHotKey) { newConfig in
+                        applyQuickAskHotKey(newConfig)
+                    }
+                    Button("恢复默认") {
+                        applyQuickAskHotKey(.defaultQuickAskHotKey)
+                    }
+                    .disabled(quickAskHotKey == .defaultQuickAskHotKey)
+                }
+
+                if let quickAskHotKeyError {
+                    Text(quickAskHotKeyError)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+            }
+
+            Section("本地大模型速问（唤出浮窗后按住 ⌥ 说话，松开自动发送）") {
+                TextField("模型服务地址", text: $quickAskBaseURL)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { saveQuickAskConfig() }
+                    .onChange(of: quickAskBaseURL) { _, _ in saveQuickAskConfig() }
+
+                SecureField("API Key（留空自动读取本机 ~/.omlx/settings.json）", text: $quickAskAPIKey)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { saveQuickAskConfig() }
+                    .onChange(of: quickAskAPIKey) { _, _ in saveQuickAskConfig() }
+
+                TextField("对话模型", text: $quickAskModel)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { saveQuickAskConfig() }
+                    .onChange(of: quickAskModel) { _, _ in saveQuickAskConfig() }
+
+                TextField("系统提示词", text: $quickAskSystemPrompt)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { saveQuickAskConfig() }
+                    .onChange(of: quickAskSystemPrompt) { _, _ in saveQuickAskConfig() }
             }
 
             Section("语音输入（按住 ⌥ 录音，松开自动上屏）") {
@@ -150,7 +199,45 @@ struct SettingsView: View {
         .padding()
         .onAppear {
             loadVoiceConfig()
+            loadQuickAskConfig()
             voiceInputController.refreshPermissions()
+        }
+    }
+
+    private func loadQuickAskConfig() {
+        let cfg = QuickAskConfig.load()
+        quickAskHotKey = cfg.hotKey
+        quickAskBaseURL = cfg.baseURL
+        quickAskAPIKey = cfg.apiKey
+        quickAskModel = cfg.model
+        quickAskSystemPrompt = cfg.systemPrompt
+    }
+
+    private func saveQuickAskConfig() {
+        let updated = QuickAskConfig(
+            hotKey: quickAskHotKey,
+            baseURL: quickAskBaseURL,
+            apiKey: quickAskAPIKey,
+            model: quickAskModel,
+            systemPrompt: quickAskSystemPrompt
+        )
+        updated.save()
+        onQuickAskConfigChanged(updated)
+    }
+
+    private func applyQuickAskHotKey(_ newConfig: HotKeyConfig) {
+        if newConfig == currentHotKey {
+            quickAskHotKeyError = "不能与快速选择面板快捷键相同"
+            return
+        }
+        switch quickAskHotKeyManager.register(newConfig) {
+        case .success:
+            quickAskHotKey = newConfig
+            quickAskHotKeyError = nil
+            saveQuickAskConfig()
+        case .failure(let error):
+            quickAskHotKeyError = error.localizedDescription
+            _ = quickAskHotKeyManager.register(quickAskHotKey)
         }
     }
 
@@ -179,6 +266,10 @@ struct SettingsView: View {
     }
 
     private func applyHotKey(_ newConfig: HotKeyConfig) {
+        if newConfig == quickAskHotKey {
+            hotKeyError = "不能与速问浮窗快捷键相同"
+            return
+        }
         switch hotKeyManager.register(newConfig) {
         case .success:
             newConfig.save()

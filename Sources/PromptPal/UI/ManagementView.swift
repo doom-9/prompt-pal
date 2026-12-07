@@ -15,7 +15,9 @@ final class ManagementNavigationState: ObservableObject {
 struct ManagementView: View {
     @ObservedObject var store: PromptStore
     let hotKeyManager: HotKeyManager
+    let quickAskHotKeyManager: HotKeyManager
     @ObservedObject var voiceInputController: VoiceInputController
+    let onQuickAskConfigChanged: (QuickAskConfig) -> Void
     @ObservedObject var navState: ManagementNavigationState
 
     @State private var searchQuery: String = ""
@@ -60,7 +62,9 @@ struct ManagementView: View {
             case .settings:
                 SettingsView(
                     hotKeyManager: hotKeyManager,
-                    voiceInputController: voiceInputController
+                    quickAskHotKeyManager: quickAskHotKeyManager,
+                    voiceInputController: voiceInputController,
+                    onQuickAskConfigChanged: onQuickAskConfigChanged
                 )
             }
         }

@@ -47,7 +47,7 @@ public final class FloatingPanelController: NSObject, NSWindowDelegate {
         installKeyMonitor()
     }
 
-    private func hide() {
+    public func hide() {
         removeKeyMonitor()
         panel?.orderOut(nil)
     }

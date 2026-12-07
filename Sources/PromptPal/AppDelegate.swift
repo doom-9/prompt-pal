@@ -6,8 +6,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var store: PromptStore!
     private var hotKeyManager: HotKeyManager!
+    private var quickAskHotKeyManager: HotKeyManager!
     private var voiceInputController: VoiceInputController!
     private var floatingPanelController: FloatingPanelController!
+    private var quickAskPanelController: QuickAskPanelController!
     private var managementWindowController: ManagementWindowController!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -15,14 +17,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         store = PromptStore()
         voiceInputController = VoiceInputController()
-        hotKeyManager = HotKeyManager { [weak self] in
+        let quickAskConfig = QuickAskConfig.load()
+
+        hotKeyManager = HotKeyManager(hotKeyID: 1) { [weak self] in
             self?.voiceInputController.notifyHotKeyTriggered()
+            self?.quickAskPanelController.hide()
             self?.floatingPanelController.toggle()
         }
+        quickAskHotKeyManager = HotKeyManager(hotKeyID: 2) { [weak self] in
+            self?.voiceInputController.notifyHotKeyTriggered()
+            self?.floatingPanelController.hide()
+            self?.quickAskPanelController.toggle()
+        }
+        quickAskPanelController = QuickAskPanelController(
+            config: quickAskConfig,
+            voiceInputController: voiceInputController,
+            onOpenSettings: { [weak self] in
+                self?.managementWindowController.show(initialTab: .settings, createNew: false)
+            }
+        )
         managementWindowController = ManagementWindowController(
             store: store,
             hotKeyManager: hotKeyManager,
-            voiceInputController: voiceInputController
+            quickAskHotKeyManager: quickAskHotKeyManager,
+            voiceInputController: voiceInputController,
+            onQuickAskConfigChanged: { [weak self] updated in
+                self?.quickAskPanelController.updateConfig(updated)
+            }
         )
         floatingPanelController = FloatingPanelController(
             store: store,
@@ -33,6 +54,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.managementWindowController.show(initialTab: .prompts, createNew: true)
             }
         )
+
+        voiceInputController.shouldInterceptVoice = { [weak self] in
+            self?.quickAskPanelController.isVisible ?? false
+        }
+        voiceInputController.onInterceptedText = { [weak self] text in
+            self?.quickAskPanelController.receiveVoicePrompt(text)
+        }
 
         setupMainMenu()
         setupStatusItem()
@@ -54,6 +82,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.runModal()
         }
 
+        if case .failure(let error) = quickAskHotKeyManager.register(quickAskConfig.hotKey) {
+            let alert = NSAlert()
+            alert.messageText = "速问快捷键注册失败"
+            alert.informativeText = "\(error.localizedDescription)\n请打开「偏好设置」重新设置速问快捷键。"
+            alert.alertStyle = .warning
+            alert.runModal()
+        }
+
         voiceInputController.start()
     }
 
@@ -61,6 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store?.flushPendingSave()
         voiceInputController?.stop()
         hotKeyManager?.unregister()
+        quickAskHotKeyManager?.unregister()
     }
 
     private func setupMainMenu() {
@@ -110,6 +147,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         openPicker.target = self
 
+        let openQuickAsk = NSMenuItem(
+            title: "速问本地大模型",
+            action: #selector(toggleQuickAsk),
+            keyEquivalent: ""
+        )
+        openQuickAsk.target = self
+
         let manageItem = NSMenuItem(
             title: "管理 Prompt...",
             action: #selector(openManagement),
@@ -139,6 +183,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         quitItem.target = self
 
         menu.addItem(openPicker)
+        menu.addItem(openQuickAsk)
         menu.addItem(.separator())
         menu.addItem(manageItem)
         menu.addItem(newItem)
@@ -151,7 +196,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func togglePicker() {
+        quickAskPanelController.hide()
         floatingPanelController.toggle()
+    }
+
+    @objc private func toggleQuickAsk() {
+        floatingPanelController.hide()
+        quickAskPanelController.toggle()
     }
 
     @objc private func openManagement() {
