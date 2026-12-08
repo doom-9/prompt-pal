@@ -1,36 +1,37 @@
-import AppKit
 import CoreAudio
 import Darwin
 import Foundation
 
 public protocol AudioOutputDetecting: Sendable {
-    func isOtherProcessOutputtingAudio() -> Bool
+    func runningOutputPIDs() -> Set<pid_t>
 }
 
 @MainActor
 public protocol MediaCommandSending {
-    func sendPause() -> Bool
-    func sendPlay() -> Bool
+    func sendPause(completion: @escaping @MainActor (Bool) -> Void)
+    func sendPlay()
 }
 
 public struct CoreAudioOutputDetector: AudioOutputDetecting {
     public init() {}
 
-    static func hasOtherRunningProcess(
+    static func otherRunningProcessPIDs(
         entries: [(isRunningOutput: Bool, pid: pid_t?)],
         currentPID: pid_t
-    ) -> Bool {
-        entries.contains { entry in
-            guard entry.isRunningOutput, let pid = entry.pid else {
-                return false
+    ) -> Set<pid_t> {
+        var pids: Set<pid_t> = []
+        for entry in entries {
+            guard entry.isRunningOutput, let pid = entry.pid, pid != currentPID else {
+                continue
             }
-            return pid != currentPID
+            pids.insert(pid)
         }
+        return pids
     }
 
-    public func isOtherProcessOutputtingAudio() -> Bool {
+    public func runningOutputPIDs() -> Set<pid_t> {
         guard #available(macOS 14.2, *) else {
-            return false
+            return []
         }
 
         let currentPID = getpid()
@@ -49,7 +50,7 @@ public struct CoreAudioOutputDetector: AudioOutputDetecting {
             &dataSize
         )
         guard sizeStatus == noErr, dataSize > 0 else {
-            return false
+            return []
         }
 
         let count = Int(dataSize) / MemoryLayout<AudioObjectID>.size
@@ -63,7 +64,7 @@ public struct CoreAudioOutputDetector: AudioOutputDetecting {
             &processIDs
         )
         guard listStatus == noErr else {
-            return false
+            return []
         }
 
         let actualCount = Int(dataSize) / MemoryLayout<AudioObjectID>.size
@@ -109,28 +110,37 @@ public struct CoreAudioOutputDetector: AudioOutputDetecting {
             entries.append((isRunningOutput: true, pid: pidStatus == noErr ? pid : nil))
         }
 
-        return Self.hasOtherRunningProcess(entries: entries, currentPID: currentPID)
+        return Self.otherRunningProcessPIDs(entries: entries, currentPID: currentPID)
     }
 }
 
 @MainActor
 public final class SystemMediaCommandSender: MediaCommandSending {
-    private typealias MRMediaRemoteSendCommandFunc = @convention(c) (UInt32, UnsafeRawPointer?) -> DarwinBoolean
+    private typealias MRMediaRemoteSendCommandToAppFunc = @convention(c) (
+        UInt32,
+        CFDictionary?,
+        UnsafeRawPointer?,
+        CFString?,
+        UInt32,
+        DispatchQueue?,
+        @escaping @convention(block) (UInt32, CFArray?) -> Void
+    ) -> DarwinBoolean
 
     private static let kMRPlay: UInt32 = 0
     private static let kMRPause: UInt32 = 1
-    private static let nxKeyTypePlay: Int = 16
+    private static let kMRSendCommandErrorNone: UInt32 = 0
+    private static let kMRCommandHandlerStatusSuccess: UInt32 = 0
 
     nonisolated(unsafe) private let mediaRemoteHandle: UnsafeMutableRawPointer?
-    private let sendCommandFn: MRMediaRemoteSendCommandFunc?
+    private let sendCommandToAppFn: MRMediaRemoteSendCommandToAppFunc?
 
     public init() {
         let handle = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_LAZY)
         self.mediaRemoteHandle = handle
-        if let handle, let sym = dlsym(handle, "MRMediaRemoteSendCommand") {
-            self.sendCommandFn = unsafeBitCast(sym, to: MRMediaRemoteSendCommandFunc.self)
+        if let handle, let sym = dlsym(handle, "MRMediaRemoteSendCommandToApp") {
+            self.sendCommandToAppFn = unsafeBitCast(sym, to: MRMediaRemoteSendCommandToAppFunc.self)
         } else {
-            self.sendCommandFn = nil
+            self.sendCommandToAppFn = nil
         }
     }
 
@@ -140,54 +150,71 @@ public final class SystemMediaCommandSender: MediaCommandSending {
         }
     }
 
-    public func sendPause() -> Bool {
-        if let sendCommandFn, sendCommandFn(Self.kMRPause, nil).boolValue {
-            return true
-        }
-        return postPlayPauseMediaKey()
-    }
-
-    public func sendPlay() -> Bool {
-        if let sendCommandFn, sendCommandFn(Self.kMRPlay, nil).boolValue {
-            return true
-        }
-        return postPlayPauseMediaKey()
-    }
-
-    private func postPlayPauseMediaKey() -> Bool {
-        let downPosted = postMediaKeyEvent(keyCode: Self.nxKeyTypePlay, isKeyDown: true)
-        let upPosted = postMediaKeyEvent(keyCode: Self.nxKeyTypePlay, isKeyDown: false)
-        return downPosted && upPosted
-    }
-
-    private func postMediaKeyEvent(keyCode: Int, isKeyDown: Bool) -> Bool {
-        let flags = NSEvent.ModifierFlags(rawValue: isKeyDown ? 0xa00 : 0xb00)
-        let data1 = (keyCode << 16) | ((isKeyDown ? 0x0a : 0x0b) << 8)
-        guard let event = NSEvent.otherEvent(
-            with: .systemDefined,
-            location: .zero,
-            modifierFlags: flags,
-            timestamp: 0,
-            windowNumber: 0,
-            context: nil,
-            subtype: 8,
-            data1: data1,
-            data2: -1
-        ), let cgEvent = event.cgEvent else {
+    static func isPauseCommandSucceeded(sendError: UInt32, statuses: [UInt32]) -> Bool {
+        guard sendError == kMRSendCommandErrorNone else {
             return false
         }
-        cgEvent.flags = []
-        cgEvent.post(tap: .cghidEventTap)
-        return true
+        return statuses.isEmpty || statuses.contains(kMRCommandHandlerStatusSuccess)
+    }
+
+    public func sendPause(completion: @escaping @MainActor (Bool) -> Void) {
+        guard let sendCommandToAppFn else {
+            completion(false)
+            return
+        }
+
+        let dispatched = sendCommandToAppFn(
+            Self.kMRPause,
+            nil,
+            nil,
+            nil,
+            0,
+            DispatchQueue.global(qos: .userInitiated)
+        ) { sendError, rawStatuses in
+            let statuses = (rawStatuses as? [NSNumber])?.map(\.uint32Value) ?? []
+            let succeeded = Self.isPauseCommandSucceeded(sendError: sendError, statuses: statuses)
+            Task { @MainActor in
+                completion(succeeded)
+            }
+        }.boolValue
+
+        if !dispatched {
+            completion(false)
+        }
+    }
+
+    public func sendPlay() {
+        guard let sendCommandToAppFn else { return }
+        _ = sendCommandToAppFn(
+            Self.kMRPlay,
+            nil,
+            nil,
+            nil,
+            0,
+            DispatchQueue.global(qos: .userInitiated)
+        ) { _, _ in }
     }
 }
 
 @MainActor
 public final class MediaPlaybackController {
+    private enum SessionState {
+        case idle
+        case pausing(sessionID: UUID, pendingResume: Bool)
+        case paused(sessionID: UUID)
+    }
+
     private let detector: any AudioOutputDetecting
     private let sender: any MediaCommandSending
 
-    public private(set) var didPauseMedia: Bool = false
+    private var state: SessionState = .idle
+
+    public var didPauseMedia: Bool {
+        if case .paused = state {
+            return true
+        }
+        return false
+    }
 
     public init(
         detector: any AudioOutputDetecting = CoreAudioOutputDetector(),
@@ -198,16 +225,48 @@ public final class MediaPlaybackController {
     }
 
     public func pauseIfPlaying() {
-        guard !didPauseMedia else { return }
-        guard detector.isOtherProcessOutputtingAudio() else { return }
-        if sender.sendPause() {
-            didPauseMedia = true
+        switch state {
+        case .idle:
+            break
+        case .pausing(let existingID, pendingResume: true):
+            state = .pausing(sessionID: existingID, pendingResume: false)
+            return
+        case .pausing(_, pendingResume: false), .paused:
+            return
+        }
+
+        let runningPIDs = detector.runningOutputPIDs()
+        guard !runningPIDs.isEmpty else { return }
+
+        let sessionID = UUID()
+        state = .pausing(sessionID: sessionID, pendingResume: false)
+
+        sender.sendPause { [weak self] succeeded in
+            guard let self else { return }
+            guard case .pausing(let activeID, let pendingResume) = self.state,
+                  activeID == sessionID else {
+                return
+            }
+            if !succeeded {
+                self.state = .idle
+            } else if pendingResume {
+                self.state = .idle
+                self.sender.sendPlay()
+            } else {
+                self.state = .paused(sessionID: sessionID)
+            }
         }
     }
 
     public func resumeIfPaused() {
-        guard didPauseMedia else { return }
-        didPauseMedia = false
-        _ = sender.sendPlay()
+        switch state {
+        case .idle:
+            return
+        case .pausing(let sessionID, _):
+            state = .pausing(sessionID: sessionID, pendingResume: true)
+        case .paused:
+            state = .idle
+            sender.sendPlay()
+        }
     }
 }
