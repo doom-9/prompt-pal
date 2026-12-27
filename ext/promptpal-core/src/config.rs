@@ -12,7 +12,7 @@ use crate::hotkey::Hotkey;
 const LOCAL_SERVER: &str = "http://127.0.0.1:8000";
 
 /// All settings. One missing from the file has its default.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Config {
     /// Opens the picker.
@@ -31,7 +31,7 @@ impl Default for Config {
     }
 }
 
-#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct QuickAskConfig {
     pub hotkey: Hotkey,
@@ -53,7 +53,7 @@ impl Default for QuickAskConfig {
     }
 }
 
-#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct VoiceConfig {
     pub enabled: bool,

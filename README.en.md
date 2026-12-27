@@ -62,6 +62,9 @@ make
 
 # Download NSH and Rust
 make setup
+
+# Package and open the development build (macOS only; voice input so far)
+make app
 ```
 
 Releases are paused until the new version can be packaged.

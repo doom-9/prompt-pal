@@ -62,6 +62,9 @@ make
 
 # 下载 NSH 和 Rust
 make setup
+
+# 打包并打开开发版（仅 macOS，目前只有语音输入）
+make app
 ```
 
 发布流程暂停，等新版可以打包后恢复。

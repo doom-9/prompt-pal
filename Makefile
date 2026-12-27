@@ -4,9 +4,14 @@ NSH := "$(CURDIR)/scripts/nsh"
 RUST_VERSION := $(shell awk -F '"' '/^channel/{print $$2}' rust-toolchain.toml)
 
 CORE := ext/promptpal-core
+NATIVE := ext/promptpal-native
+
+# 签名身份，默认临时签名：每次重新打包后，macOS 都要重新授权。
+# 有开发证书时可以固定下来：make app SIGN="Apple Development: ..."
+SIGN ?= -
 
 .DEFAULT_GOAL := help
-.PHONY: help setup check lint test spike spike-package spike-check spike-test need-mac need-rust
+.PHONY: help setup app app-package types check lint test spike spike-package spike-check spike-test need-mac need-rust
 
 help: ## 列出可用命令
 	@awk -F ':.*## ' '/^[a-z-]+:.*## /{printf "  make %-15s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -15,10 +20,20 @@ setup: need-rust ## 下载项目自己的 NSH 和 Rust
 	@$(NSH) --version
 	@rustc --version
 
+app: app-package ## 打包并打开开发版应用
+	open .nsh/out/PromptPalDev.app
+
+app-package: need-mac need-rust ## 只打包开发版应用，仅本机架构
+	$(NSH) package --target macos --sign "$(SIGN)"
+
+types: need-rust ## 检查界面代码的类型
+	$(NSH) check
+
 check: lint test ## 提交前检查，等于 lint 加 test
 
-lint: need-rust ## 检查核心库的格式和常见错误
+lint: need-rust ## 检查 Rust 代码的格式和常见错误
 	cd $(CORE) && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings
+	cd $(NATIVE) && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings
 
 test: need-rust ## 运行核心库测试
 	cd $(CORE) && cargo test --locked

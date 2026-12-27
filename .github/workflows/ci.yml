@@ -21,7 +21,12 @@ jobs:
         working-directory: ext/promptpal-core
         run: cargo test --locked
 
-      - name: Lint the core
+      # Each system has its own code in this crate.
+      - name: Check the platform layer
+        working-directory: ext/promptpal-native
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Lint
         if: matrix.os == 'ubuntu-latest'
         run: make lint
 
@@ -35,4 +40,7 @@ jobs:
         run: make setup
 
       - name: Check types
+        run: make types
+
+      - name: Check the spike's types
         run: make spike-check
