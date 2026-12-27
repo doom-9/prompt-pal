@@ -1,0 +1,14 @@
+//! PromptPal's logic, free of any platform, UI or network code: the caller
+//! supplies time-outs, HTTP and system calls, so all of it runs in tests.
+
+pub mod chat;
+pub mod config;
+mod file;
+pub mod hold;
+pub mod hotkey;
+pub mod media;
+pub mod prompt;
+pub mod service;
+pub mod store;
+pub mod transcription;
+pub mod wav;

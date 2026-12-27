@@ -1,0 +1,6 @@
+# 本项目使用的 Rust 版本，rustup 会自动下载并只在本项目内使用。
+# NSH 0.11.0 要求 1.97 以上。
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]

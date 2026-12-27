@@ -1,0 +1,21 @@
+[
+  {
+    "content" : "请仔细审查当前改动（git diff）\n路径：src\/main.rs",
+    "createdAt" : "2026-11-16T10:52:00Z",
+    "id" : "3F2504E0-4F89-41D3-9A0C-0305E82C3301",
+    "isPinned" : true,
+    "lastUsedAt" : "2026-12-05T07:02:11Z",
+    "title" : "Code Review",
+    "updatedAt" : "2026-11-20T08:00:00Z",
+    "useCount" : 12
+  },
+  {
+    "content" : "",
+    "createdAt" : "2026-11-17T10:52:00Z",
+    "id" : "7D444840-9DC0-11D1-B245-5FFDCE74FAD2",
+    "isPinned" : false,
+    "title" : "  ",
+    "updatedAt" : "2026-11-17T10:52:00Z",
+    "useCount" : 0
+  }
+]
