@@ -1,4 +1,6 @@
 import { type App, describe, expect, open, type OpenOptions, test } from "nsh/test";
+import { clip, island } from "./src/ui/island";
+import { topCenter } from "./src/ui/screen";
 
 type Network = Exclude<OpenOptions["network"], "live" | undefined>;
 
@@ -27,10 +29,12 @@ async function openPicker() {
 describe("voice", () => {
   test("the HUD follows voice input", async () => {
     const app = await start();
+    const closes = () => app.waitUntil(() => !app.windowIds().includes("voice-hud"), { timeout: 1000 });
     expect(app.windowIds()).not.toContain("voice-hud");
+    await app.press("id:recording");
+    await appears(app, "label:正在录音");
     for (const [step, words] of [
-      ["recording", "正在录音…"],
-      ["transcribing", "正在识别语音…"],
+      ["transcribing", "识别中"],
       ["copied", "已复制，按 ⌘V 粘贴"],
       ["failed", "连接失败"],
     ]) {
@@ -38,10 +42,30 @@ describe("voice", () => {
       expect(app.windowIds()).toContain("voice-hud");
       expect(screen(app)).toContain(words);
     }
+    // It stays until it has shrunk back, unless the user speaks again.
     await app.press("id:idle");
-    expect(app.windowIds()).not.toContain("voice-hud");
+    expect(app.windowIds()).toContain("voice-hud");
+    await app.press("id:recording");
+    await app.wait(600);
+    expect(app.windowIds()).toContain("voice-hud");
+    await app.press("id:idle");
+    await closes();
     await app.press("id:recording here");
     expect(app.windowIds()).not.toContain("voice-hud");
+  });
+
+  test("the island hangs from the notch of the screen", () => {
+    const rect = (x: number, y: number, width: number, height: number) => ({ origin: { x, y }, size: { width, height } });
+    const bounds = rect(1000, 0, 1512, 982);
+    const visibleBounds = rect(1000, 38, 1512, 900);
+    const notched = topCenter({ bounds, visibleBounds, cutouts: [rect(1656, 0, 200, 38)] });
+    expect(notched).toEqual({ x: 1756, y: 0, notch: { width: 200, height: 38 } });
+    expect(topCenter({ bounds, visibleBounds, cutouts: [] })).toEqual({ x: 1756, y: 38, notch: null });
+
+    expect(clip(island(notched, "closed"))).toBe("inset(0px 142px 104px 142px round 0px 0px 10px 10px)");
+    expect(clip(island(notched, "compact"))).toBe("inset(0px 86px 102px 86px round 0px 0px 12px 12px)");
+    expect(clip(island(notched, "message"))).toBe("inset(0px 50px 54px 50px round 0px 0px 24px 24px)");
+    expect(clip(island({ notch: null }, "compact"))).toBe("inset(8px 174px 96px 174px round 18px 18px 18px 18px)");
   });
 });
 

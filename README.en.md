@@ -13,7 +13,7 @@ A macOS menu bar tool: pick prompts quickly, ask a local model from anywhere, an
 
 - **Picker**: `⌥ Space` opens a floating panel, over full-screen and tiled terminals too. Search and copy a prompt. Pinned prompts come first, the rest by how often and how recently you used them.
 - **Quick Ask**: `⌥ A` asks a local model. Replies stream in, and you can ask follow-ups. While the panel is open, hold `⌥` to speak and let go to send.
-- **Voice input**: hold `⌥` in any app, speak, and let go: the text is typed at the cursor. Music and videos pause while you speak.
+- **Voice input**: hold `⌥` in any app, speak, and let go: the text is typed at the cursor. The recording status grows out of the notch, or shows at the top of screens without one. Music and videos pause while you speak.
 - **Management window**: edit, pin and delete prompts, and change shortcuts, models and voice input. Changes are saved as you make them.
 - **Liquid Glass** on macOS 26 and later, the system's blur before that.
 
@@ -96,6 +96,8 @@ make release ARCH=universal
 ```
 
 The development build is called PromptPalDev and keeps its data in `~/Library/Application Support/PromptPal Dev/`. It starts with a copy of the released app's prompts; after that neither affects the other. Both use the same shortcuts, so do not run them together.
+
+Apps you package yourself are signed ad hoc, so macOS asks for the permissions again after each build. To keep them, create a self-signed "Code Signing" certificate named `PromptPal Signing` in Keychain Access → Certificate Assistant → Create a Certificate…; the packaging commands use it when it is there.
 
 Pushing a `v*` tag packages and publishes a release.
 

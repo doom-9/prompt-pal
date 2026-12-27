@@ -45,6 +45,6 @@ export function IconButton(props: {
 }
 
 /** Something is being waited for. */
-export function Spinner(props: { size: number }) {
-  return <Icon name="spinner" size={props.size} class="animate-spin" />;
+export function Spinner(props: { size: number; color?: string }) {
+  return <Icon name="spinner" size={props.size} color={props.color} class="animate-spin" />;
 }

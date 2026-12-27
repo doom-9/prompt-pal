@@ -12,10 +12,15 @@
     "clipboard": true,
     "network": { "hosts": ["*"] },
     "openUrl": { "schemes": ["https", "http", "mailto"] },
-    "windows": { "kinds": ["normal", "popup", "overlay"], "overlay": true }
+    "windows": {
+      "kinds": ["normal", "popup", "overlay"],
+      "overlay": true,
+      "levels": ["normal", "floating", "aboveDock", "screenSaver"]
+    }
   },
   "macos": {
     "activationPolicy": "accessory",
+    "entitlements": { "com.apple.security.device.audio-input": true },
     "infoPlist": {
       "NSMicrophoneUsageDescription": "PromptPal 需要使用麦克风进行按住 Option 键语音输入，并将语音发送至本地 oMLX 识别为文字。"
     }

@@ -6,9 +6,10 @@ RUST_VERSION := $(shell awk -F '"' '/^channel/{print $$2}' rust-toolchain.toml)
 CORE := ext/promptpal-core
 NATIVE := ext/promptpal-native
 
-# 签名身份，默认临时签名：每次重新打包后，macOS 都要重新授权。
-# 有开发证书时可以固定下来：make app SIGN="Apple Development: ..."
-SIGN ?= -
+# 签名身份：钥匙串里有名为 PromptPal Signing 的证书就用它，重新打包后系统授权仍然有效；
+# 没有就用 ad-hoc 签名（-），每次打包后都要重新授权。也可以指定：make release SIGN="..."
+CERTIFICATE := PromptPal Signing
+SIGN ?= $(shell security find-certificate -c "$(CERTIFICATE)" >/dev/null 2>&1 && echo "$(CERTIFICATE)" || echo -)
 
 # 正式版支持的处理器：arm64（Apple 芯片）、x86_64（Intel）或 universal（两者）。
 ARCH ?= arm64

@@ -8,6 +8,10 @@
     "application": true,
     "clipboard": true,
     "network": { "hosts": ["model"] },
-    "windows": { "kinds": ["normal", "popup", "overlay"], "overlay": true }
+    "windows": {
+      "kinds": ["normal", "popup", "overlay"],
+      "overlay": true,
+      "levels": ["normal", "floating", "aboveDock", "screenSaver"]
+    }
   }
 }
