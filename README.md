@@ -7,15 +7,17 @@
 [![Platform](https://img.shields.io/badge/macOS-14.0%2B-blue)](https://github.com/doom-9/prompt-pal)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-一个为 macOS 打造的轻量级菜单栏 Prompt 速取工具。配合 Claude Code 等 CLI 编程工具使用时，只需按下全局快捷键即可呼出悬浮面板，用键盘选中一条 Prompt 并复制到剪贴板。浮窗打开时，原应用保持在前台。关闭浮窗后，可以在原输入框继续输入。
+一个 macOS 菜单栏工具：快速取用 Prompt，随时向本地大模型提问，按住 `⌥` 说话输入文字。为 Claude Code 等 CLI 编程工具设计，浮窗打开时原应用保持在前台，关闭后可以在原输入框继续输入。
 
 ## 特性
 
-- **全局快捷键秒开**：默认 `⌥ Space` 呼出 Spotlight 风格悬浮窗，支持在全屏或分屏终端上方浮动，可在设置中自定义。
-- **高频优先排序**：支持手动**置顶**常用 Prompt，其余按**使用次数**与**最近使用时间**自动靠前。
-- **纯键盘流操作**：支持关键词模糊搜索、`↑` / `↓` + `Enter` 选择、`⌘1`–`⌘5` 一键复制前 5 条，支持中文输入法选词不误触。
-- **纯界面内管理**：内置分栏管理窗口，支持多行编辑、实时防抖保存、置顶、删除，以及开机自启（`SMAppService`）。
-- **零额外权限与依赖**：原生 Swift（SwiftUI + AppKit `NSPanel`）编写，只写入剪贴板、不模拟按键，无需申请辅助功能权限。
+- **快速选择**：按 `⌥ Space` 呼出悬浮窗，搜索并复制一条 Prompt，可以浮在全屏或分屏终端上方。置顶的在最前，其余按使用次数和最近使用时间排序。
+- **速问**：按 `⌥ A` 向本地大模型提问，回复逐字显示，支持连续追问。窗口开着时按住 `⌥` 说话，松开自动发送。
+- **语音输入**：在任何应用里按住 `⌥` 说话，松开后文字自动输入到光标处。录音时自动暂停正在播放的音乐和视频。
+- **管理窗口**：编辑、置顶、删除 Prompt，修改快捷键、模型和语音设置，改动即时保存。
+- **液态玻璃**：macOS 26 及以上使用系统的 Liquid Glass，更早的系统使用普通毛玻璃。
+
+速问和语音输入需要兼容 OpenAI 接口的本地服务，默认连接本机的 oMLX（`http://127.0.0.1:8000`）。
 
 ## 下载与安装
 
@@ -32,27 +34,44 @@
 > open /Applications/PromptPal.app
 > ```
 
+## 权限
+
+快速选择和文字速问不需要任何权限。语音输入需要下面三项，可以在“设置 → 语音输入”里逐项授权：
+
+| 权限 | 用途 |
+| --- | --- |
+| 输入监控 | 监听是否按住 `⌥` |
+| 麦克风 | 录音 |
+| 辅助功能（新版 macOS 里叫“系统与 App 保护覆盖”） | 把文字自动粘贴到当前应用。不授权时，文字会留在剪贴板，按 `⌘V` 粘贴 |
+
+授权后需要重新启动 PromptPal。发布版使用 ad-hoc 签名，每次升级后可能要重新授权。
+
 ## 快捷键
 
 | 快捷键 | 作用域 | 说明 |
 | --- | --- | --- |
-| `⌥ Space`（可自定义） | 全局 | 呼出 / 隐藏快速选择面板 |
-| `↑` / `↓` | 悬浮面板 | 上下移动选中项 |
-| `Enter` | 悬浮面板 | 复制当前选中 Prompt 并回到原应用 |
-| `⌘1` – `⌘5` | 悬浮面板 | 直接复制排在前 5 的 Prompt 并回到原应用 |
-| `⌘N` | 悬浮面板 / 菜单栏 | 打开管理窗口并新建 Prompt |
-| `⌘,` | 悬浮面板 / 菜单栏 | 打开管理 / 设置窗口 |
-| `Esc` | 悬浮面板 | 关闭面板并回到原应用 |
+| `⌥ Space`（可自定义） | 全局 | 呼出 / 隐藏快速选择 |
+| `⌥ A`（可自定义） | 全局 | 呼出 / 隐藏速问 |
+| 按住 `⌥` | 全局 | 说话，松开后输入文字；速问开着时则发送给模型 |
+| `↑` / `↓`、`Enter` | 快速选择 | 移动选中项、复制 |
+| `⌘1` – `⌘5` | 快速选择 | 直接复制前 5 条 |
+| `⌘N` | 快速选择 / 管理窗口 | 新建 Prompt |
+| `⌘,` | 全部窗口 | 在快速选择里打开管理窗口，在其他窗口里打开设置 |
+| `⌘K` | 速问 | 开始新对话 |
+| `Esc` | 快速选择 / 速问 | 关闭；速问关闭后清空对话 |
 
 ## 数据存储
 
-- Prompt 数据保存在：`~/Library/Application Support/PromptPal/prompts.json`
-- 若文件意外损坏，启动时会自动备份为同目录下的 `.bak` 文件并在界面给出提示。
-- 首次启动会自动预置 3 条常用编程 Prompt 示例，可随时修改或删除。
+数据都在 `~/Library/Application Support/PromptPal/`：
+
+- `prompts.json`：Prompt。文件损坏时会改名为 `.bak` 保留，并在界面提示。首次启动预置 3 条示例。
+- `config.json`：设置，仅当前用户可读。从 1.x 升级时自动导入原来的设置。
+
+速问的对话不会保存。
 
 ## 开发
 
-正在用 [NSH](https://nsh.dev)（Rust + TSX）重写，以便以后支持 Windows。重写期间这里还不能构建出完整应用，请从 [Releases](https://github.com/doom-9/prompt-pal/releases/latest) 下载 1.0.0。1.0.0 的 Swift 源码见 [`v1.0.0`](https://github.com/doom-9/prompt-pal/tree/v1.0.0) 标签。
+用 [NSH](https://nsh.dev) 编写：界面是 TSX（`src/`），逻辑是 Rust（`ext/promptpal-core`），与系统打交道的部分单独成一层（`ext/promptpal-native`），以便以后支持 Windows。1.0.0 的 Swift 源码见 [`v1.0.0`](https://github.com/doom-9/prompt-pal/tree/v1.0.0) 标签。
 
 环境要求：[rustup](https://rustup.rs)。NSH 和 Rust 的版本都由仓库固定，首次运行会自动下载。
 
@@ -63,11 +82,22 @@ make
 # 下载 NSH 和 Rust
 make setup
 
-# 打包并打开开发版（仅 macOS，目前只有语音输入）
+# 打包并打开开发版（仅 macOS）
 make app
+
+# 提交前检查
+make check
+
+# 打包正式版到 dist/（仅 macOS），默认只支持 Apple 芯片
+make release
+
+# 同时支持 Intel
+make release ARCH=universal
 ```
 
-发布流程暂停，等新版可以打包后恢复。
+开发版叫 PromptPalDev，数据在 `~/Library/Application Support/PromptPal Dev/`，首次启动时复制一份正式版的 Prompt，之后互不影响。两个版本的快捷键相同，不要同时运行。
+
+推送 `v*` 标签会自动打包并发布。
 
 ## License
 

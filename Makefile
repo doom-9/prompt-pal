@@ -10,8 +10,15 @@ NATIVE := ext/promptpal-native
 # 有开发证书时可以固定下来：make app SIGN="Apple Development: ..."
 SIGN ?= -
 
+# 正式版支持的处理器：arm64（Apple 芯片）、x86_64（Intel）或 universal（两者）。
+ARCH ?= arm64
+
+# 开发版有自己的名字、ID 和数据文件夹，不会改动正式版的数据和授权。
+DEV_NAME := PromptPalDev
+DEV_ID := com.promptpal.dev
+
 .DEFAULT_GOAL := help
-.PHONY: help setup app app-package types check lint test spike spike-package spike-check spike-test need-mac need-rust
+.PHONY: help setup app app-package release types check lint test test-core test-native test-ui need-mac need-rust
 
 help: ## 列出可用命令
 	@awk -F ':.*## ' '/^[a-z-]+:.*## /{printf "  make %-15s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -21,10 +28,13 @@ setup: need-rust ## 下载项目自己的 NSH 和 Rust
 	@rustc --version
 
 app: app-package ## 打包并打开开发版应用
-	open .nsh/out/PromptPalDev.app
+	open .nsh/out/$(DEV_NAME).app
 
 app-package: need-mac need-rust ## 只打包开发版应用，仅本机架构
-	$(NSH) package --target macos --sign "$(SIGN)"
+	$(NSH) package --target macos --name $(DEV_NAME) --id $(DEV_ID) --sign "$(SIGN)"
+
+release: need-mac need-rust ## 打包正式版到 dist/，默认只支持 Apple 芯片；ARCH=universal 同时支持 Intel
+	scripts/package-release "$(SIGN)" "$(ARCH)"
 
 types: need-rust ## 检查界面代码的类型
 	$(NSH) check
@@ -35,22 +45,16 @@ lint: need-rust ## 检查 Rust 代码的格式和常见错误
 	cd $(CORE) && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings
 	cd $(NATIVE) && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings
 
-test: need-rust ## 运行核心库测试
+test: test-core test-native test-ui ## 运行全部测试
+
+test-core: need-rust ## 运行核心库测试
 	cd $(CORE) && cargo test --locked
 
-# ---- 阶段 0：NSH 技术验证 ----
+test-native: need-rust ## 运行桥接层测试：开发版与正式版的数据互不影响
+	cd $(NATIVE) && cargo test --locked
 
-spike: spike-package ## 打包并打开验证应用
-	open spike/.nsh/out/PromptPalSpike.app
-
-spike-package: need-mac need-rust ## 只打包验证应用，仅本机架构
-	cd spike && $(NSH) package --target macos --sign -
-
-spike-check: need-rust ## 检查验证应用的类型
-	cd spike && $(NSH) check
-
-spike-test: need-rust ## 运行验证应用的测试，首次编译需要较多内存
-	cd spike && $(NSH) test
+test-ui: ## 运行界面测试，用替身代替 Rust 模块
+	scripts/test-ui
 
 need-mac:
 	@[ "$$(uname -s)" = Darwin ] || { echo "这个命令只能在 macOS 上运行"; exit 1; }

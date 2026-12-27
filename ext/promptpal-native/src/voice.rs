@@ -1,7 +1,6 @@
 //! Runs `promptpal_core::voice`: feeds it what happens and does what it
 //! says. All of it runs on the engine thread, but for what may block.
 
-use std::env::home_dir;
 use std::time::Duration;
 
 use nsh_core::element::{Spawned, blocking};
@@ -13,8 +12,8 @@ use promptpal_core::transcription;
 use promptpal_core::voice::{Effect, Input, Microphone, Phase, Ticket, Voice};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
-use crate::platform;
 use crate::recorder::Recorder;
+use crate::{data, platform};
 
 const TRANSCRIPTION_TIMEOUT: Duration = Duration::from_secs(60);
 const PERMISSION_POLL: Duration = Duration::from_secs(2);
@@ -112,10 +111,23 @@ pub fn deliver_here(here: bool) {
     global::<Shared>().update(|shared| shared.deliver_here = here);
 }
 
+/// The user changed the settings.
+pub fn configure() {
+    report(Input::Configured(data::config().voice));
+}
+
 pub fn shortcut_pressed() {
+    report(Input::OtherKey);
+}
+
+pub fn stop() {
+    report(Input::Stopped);
+}
+
+fn report(input: Input) {
     global::<Shared>().with_untracked(|shared| {
         if let Some(inputs) = &shared.inputs {
-            let _ = inputs.send(Input::OtherKey);
+            let _ = inputs.send(input);
         }
     });
 }
@@ -138,25 +150,26 @@ pub fn refresh_permissions() {
     }
 }
 
-/// Starts listening for keys, trying again until the user allows it.
+/// Starts listening for keys once voice input is on, trying again until the
+/// user allows it.
 async fn listen(inputs: UnboundedSender<Input>) {
     loop {
-        let keys = inputs.clone();
-        let started = run_on_main_thread(move || platform::listen_for_keys(keys)).await;
-        refresh_permissions();
-        if started.unwrap_or(false) {
-            global::<VoicePermissions>().update(|permissions| permissions.active = true);
-            return;
+        if data::config().voice.enabled {
+            let keys = inputs.clone();
+            let started = run_on_main_thread(move || platform::listen_for_keys(keys)).await;
+            refresh_permissions();
+            if started.unwrap_or(false) {
+                global::<VoicePermissions>().update(|permissions| permissions.active = true);
+                return;
+            }
         }
         timer(PERMISSION_POLL).await;
     }
 }
 
 async fn run(inputs: UnboundedSender<Input>, mut received: UnboundedReceiver<Input>) {
-    // The settings stay the Swift app's until this app has its own.
-    let config = platform::legacy_settings().into_config().voice;
     let mut controller = Controller {
-        voice: Voice::new(config),
+        voice: Voice::new(data::config().voice),
         recorder: Recorder::new(inputs.clone()),
         inputs,
         transcription: None,
@@ -311,11 +324,7 @@ impl Controller {
 }
 
 async fn ask_model(wav: &[u8], config: &VoiceConfig) -> Result<String, String> {
-    let omlx_settings = home_dir()
-        .unwrap_or_default()
-        .join(".omlx")
-        .join("settings.json");
-    let request = transcription::build_request(wav, config, &omlx_settings)
+    let request = transcription::build_request(wav, config, &data::omlx_settings())
         .map_err(|error| error.to_string())?;
     let mut http = HttpRequest::post(request.url, request.body);
     for (name, value) in request.headers {

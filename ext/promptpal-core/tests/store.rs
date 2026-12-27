@@ -192,3 +192,17 @@ fn never_overwrites_a_file_it_could_not_back_up() {
     assert_eq!(fs::read_to_string(&path).unwrap(), "{ invalid json");
     assert!(store.last_error().unwrap().starts_with("保存失败"));
 }
+
+#[test]
+fn a_preview_is_one_short_line() {
+    let (_dir, path) = temp();
+    let mut store = PromptStore::open(&path, false);
+    let mut preview = |content: &str| {
+        let id = store.add("t", content, false);
+        let prompt = store.prompts().iter().find(|prompt| prompt.id == id);
+        prompt.unwrap().preview()
+    };
+    assert_eq!(preview("\n 第一行\n\n第二行 "), "第一行 第二行");
+    assert_eq!(preview(" \n "), "（空内容）");
+    assert_eq!(preview(&"长".repeat(1000)).chars().count(), 200);
+}

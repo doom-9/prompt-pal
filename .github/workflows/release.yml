@@ -1,12 +1,13 @@
 name: Release
 
-# Paused during the NSH rewrite: the steps below still build the removed Swift
-# app. Restore the tag trigger and drop `if: false` once NSH can package it.
 on:
+  push:
+    tags:
+      - 'v*'
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version (e.g. v1.0.0)'
+        description: 'Release version (e.g. v2.0.0)'
         required: true
         type: string
 
@@ -15,24 +16,27 @@ permissions:
 
 jobs:
   build-and-release:
-    if: false
-    runs-on: macos-15
+    # Its SDK has Liquid Glass.
+    runs-on: macos-26
+    env:
+      VERSION: ${{ inputs.version || github.ref_name }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Run unit tests
-        run: swift test
+      - name: Install NSH and Rust
+        run: make setup
 
-      - name: Build and package universal release artifacts
-        env:
-          VERSION: ${{ inputs.version || github.ref_name }}
-        run: ./scripts/build-app.sh --universal --package
+      - name: Test
+        run: make test
+
+      - name: Package
+        run: make release ARCH=universal
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.version || github.ref_name }}
+          tag_name: ${{ env.VERSION }}
           generate_release_notes: true
           files: |
             dist/*.dmg

@@ -26,3 +26,13 @@ export function atBottom(size: Size, above: number) {
     y: area.origin.y + area.size.height - size.height - above,
   };
 }
+
+/** Where a window opens that the user looks for: a bit above the middle. */
+export function nearTop(size: Size) {
+  const area = activeArea();
+  if (!area) return "center" as const;
+  return {
+    x: area.origin.x + (area.size.width - size.width) / 2,
+    y: area.origin.y + (area.size.height - size.height) / 2 - area.size.height * 0.1,
+  };
+}

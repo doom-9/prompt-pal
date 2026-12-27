@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Packages the released app into dist/. The arguments are the signing identity
+# and the processors: arm64 (the default), x86_64 or universal for both.
+# VERSION (v2.0.0) replaces the version in nsh.json.
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SIGN="${1:--}"
+ARCH="${2:-arm64}"
+case "$ARCH" in
+    arm64) TARGETS=(aarch64-apple-darwin) SLICES=(arm64) ;;
+    x86_64) TARGETS=(x86_64-apple-darwin) SLICES=(x86_64) ;;
+    universal) TARGETS=(aarch64-apple-darwin x86_64-apple-darwin) SLICES=(arm64 x86_64) ;;
+    *) echo "not arm64, x86_64 or universal: $ARCH" >&2; exit 1 ;;
+esac
+VERSION="${VERSION:-$(sed -n 's/^  "version": "\(.*\)",$/\1/p' "$ROOT_DIR/nsh.json")}"
+VERSION="${VERSION#v}"
+[[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){2}$ ]] || { echo "not a version: $VERSION" >&2; exit 1; }
+
+DIST_DIR="$ROOT_DIR/dist"
+NAME="PromptPal-$VERSION-macos-$ARCH"
+WORK_DIR="$(mktemp -d)"
+trap 'rm -rf "$WORK_DIR"' EXIT
+
+cd "$ROOT_DIR"
+rustup target add "${TARGETS[@]}"
+scripts/nsh package --target macos --arch "$ARCH" --app-version "$VERSION" --sign "$SIGN" --out "$WORK_DIR/out"
+
+# The disk image shows the app next to the folder to drag it to.
+mkdir "$WORK_DIR/dmg"
+ditto "$WORK_DIR/out/PromptPal.app" "$WORK_DIR/dmg/PromptPal.app"
+codesign --verify --deep --strict "$WORK_DIR/dmg/PromptPal.app"
+BUILT="$(lipo -archs "$WORK_DIR/dmg/PromptPal.app/Contents/MacOS/PromptPal")"
+for slice in "${SLICES[@]}"; do
+    [[ " $BUILT " == *" $slice "* ]] || { echo "the app does not run on $slice, only on: $BUILT" >&2; exit 1; }
+done
+ln -s /Applications "$WORK_DIR/dmg/Applications"
+
+mkdir -p "$DIST_DIR"
+ditto -c -k --keepParent "$WORK_DIR/dmg/PromptPal.app" "$WORK_DIR/$NAME.zip"
+hdiutil create -quiet -volname PromptPal -srcfolder "$WORK_DIR/dmg" -format UDZO "$WORK_DIR/$NAME.dmg"
+(cd "$WORK_DIR" && shasum -a 256 "$NAME.zip" "$NAME.dmg" > "$NAME.sha256")
+mv -f "$WORK_DIR/$NAME".{zip,dmg,sha256} "$DIST_DIR/"
+
+echo "Packaged:"
+printf '  %s\n' "$DIST_DIR/$NAME".{dmg,zip,sha256}

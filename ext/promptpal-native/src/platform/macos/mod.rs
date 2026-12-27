@@ -3,9 +3,12 @@ mod keys;
 mod media;
 mod permissions;
 
+use std::path::Path;
+
 use objc2::AnyThread;
+use objc2_app_kit::NSWorkspace;
 use objc2_core_graphics::CGEvent;
-use objc2_foundation::{NSBundle, NSString, NSUserDefaults};
+use objc2_foundation::{NSArray, NSBundle, NSString, NSURL, NSUserDefaults};
 use promptpal_core::config::LegacySettings;
 
 use crate::ScreenPoint;
@@ -18,16 +21,29 @@ pub use permissions::{
     request_microphone, request_pasting,
 };
 
+/// The released app, which was the Swift app before.
+const RELEASED_APP: &str = "com.promptpal.app";
+
+/// Not a development build, which has an id of its own.
+pub fn is_released_app() -> bool {
+    let own_id = NSBundle::mainBundle().bundleIdentifier();
+    own_id.is_some_and(|id| id.to_string() == RELEASED_APP)
+}
+
+/// Shows `file` in Finder.
+pub fn reveal(file: &Path) {
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&file.to_string_lossy()));
+    NSWorkspace::sharedWorkspace()
+        .activateFileViewerSelectingURLs(&NSArray::from_retained_slice(&[url]));
+}
+
 /// What the Swift app left in its `UserDefaults`.
 pub fn legacy_settings() -> LegacySettings {
-    const SWIFT_APP: &str = "com.promptpal.app";
-
-    let own_id = NSBundle::mainBundle().bundleIdentifier();
     // An app may not open its own defaults by name.
-    let defaults = if own_id.is_some_and(|id| id.to_string() == SWIFT_APP) {
+    let defaults = if is_released_app() {
         Some(NSUserDefaults::standardUserDefaults())
     } else {
-        let name = NSString::from_str(SWIFT_APP);
+        let name = NSString::from_str(RELEASED_APP);
         NSUserDefaults::initWithSuiteName(NSUserDefaults::alloc(), Some(&name))
     };
     let read = |key: &str| {

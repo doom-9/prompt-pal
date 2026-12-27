@@ -7,15 +7,17 @@
 [![Platform](https://img.shields.io/badge/macOS-14.0%2B-blue)](https://github.com/doom-9/prompt-pal)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-A lightweight native macOS menu bar utility for storing and picking prompts. Built for CLI coding workflows like Claude Code, it lets you summon a floating picker with a global hotkey and copy a prompt to the clipboard using the keyboard. Your original app stays active while the picker is open, and you can keep typing in the same field after it closes.
+A macOS menu bar tool: pick prompts quickly, ask a local model from anywhere, and hold `⌥` to dictate. It is made for CLI coding tools such as Claude Code: your app stays in front while a panel is open, and you can go on typing in the same field once it closes.
 
 ## Features
 
-- **Instant Global Hotkey**: Press `⌥ Space` (configurable) from any app—including full-screen or tiled terminals—to open a Spotlight-style floating panel.
-- **High-Frequency First**: Pin your favorite prompts to the top; remaining prompts are automatically sorted by usage count and recency.
-- **Keyboard-First Selection**: Fuzzy search by title or content, navigate with `↑` / `↓` + `Enter`, or press `⌘1`–`⌘5` to copy the top 5 prompts immediately. IME-safe (`hasMarkedText()` guarded) so CJK input composition never triggers accidental selection.
-- **In-App Management**: Split-view editor for creating, editing (with debounced auto-save), pinning, and deleting multi-line prompts, plus a Launch at Login toggle (`SMAppService`).
-- **Zero Extra Permissions**: Built with native Swift (`SwiftUI` + `AppKit` `NSPanel`) and Carbon `RegisterEventHotKey`. Copies to the clipboard only—no Accessibility permissions required.
+- **Picker**: `⌥ Space` opens a floating panel, over full-screen and tiled terminals too. Search and copy a prompt. Pinned prompts come first, the rest by how often and how recently you used them.
+- **Quick Ask**: `⌥ A` asks a local model. Replies stream in, and you can ask follow-ups. While the panel is open, hold `⌥` to speak and let go to send.
+- **Voice input**: hold `⌥` in any app, speak, and let go: the text is typed at the cursor. Music and videos pause while you speak.
+- **Management window**: edit, pin and delete prompts, and change shortcuts, models and voice input. Changes are saved as you make them.
+- **Liquid Glass** on macOS 26 and later, the system's blur before that.
+
+Quick Ask and voice input need a local server with OpenAI's API. By default they connect to oMLX on this Mac (`http://127.0.0.1:8000`).
 
 ## Download & Install
 
@@ -32,27 +34,44 @@ Download the latest Universal Binary (Apple Silicon & Intel) from [GitHub Releas
 > open /Applications/PromptPal.app
 > ```
 
+## Permissions
+
+The picker and typed questions need no permissions. Voice input needs three, which you can grant one by one under Settings → 语音输入 (Voice Input):
+
+| Permission | Used to |
+| --- | --- |
+| Input Monitoring | Notice that `⌥` is held |
+| Microphone | Record |
+| Accessibility ("System & App Protection Override" on recent macOS) | Paste the text into the current app. Without it the text stays on the clipboard: press `⌘V` |
+
+Restart PromptPal after granting them. Releases are signed ad hoc, so you may have to grant them again after an update.
+
 ## Keyboard Shortcuts
 
 | Shortcut | Scope | Action |
 | --- | --- | --- |
-| `⌥ Space` (customizable) | Global | Toggle the floating prompt picker |
-| `↑` / `↓` | Picker | Move selection up / down |
-| `Enter` | Picker | Copy selected prompt and return focus to previous app |
-| `⌘1` – `⌘5` | Picker | Copy the 1st–5th visible prompt and return focus |
-| `⌘N` | Picker / Menu Bar | Open Management window with a new prompt |
-| `⌘,` | Picker / Menu Bar | Open Management & Settings window |
-| `Esc` | Picker | Dismiss without copying |
+| `⌥ Space` (customizable) | Global | Open / close the picker |
+| `⌥ A` (customizable) | Global | Open / close Quick Ask |
+| Hold `⌥` | Global | Speak; the text is typed, or sent to the model while Quick Ask is open |
+| `↑` / `↓`, `Enter` | Picker | Move the selection, copy |
+| `⌘1` – `⌘5` | Picker | Copy one of the first five prompts |
+| `⌘N` | Picker / Management | New prompt |
+| `⌘,` | All windows | Open the management window from the picker, the settings from the others |
+| `⌘K` | Quick Ask | New conversation |
+| `Esc` | Picker / Quick Ask | Close; Quick Ask forgets the conversation |
 
 ## Data Storage
 
-- Prompts are stored locally at `~/Library/Application Support/PromptPal/prompts.json`.
-- If `prompts.json` is ever corrupted, PromptPal automatically rotates it to a timestamped `.bak` file in the same directory and notifies you in the UI.
-- First launch seeds 3 starter prompts so you can test the workflow right away.
+Everything is in `~/Library/Application Support/PromptPal/`:
+
+- `prompts.json`: the prompts. A damaged file is kept as `.bak` and reported in the app. The first launch adds three examples.
+- `config.json`: the settings, readable only by you. Settings of 1.x are imported when you upgrade.
+
+Quick Ask's conversations are not saved.
 
 ## Development
 
-PromptPal is being rewritten with [NSH](https://nsh.dev) (Rust + TSX) so that it can support Windows later. Until that is done this branch does not build the full app: download 1.0.0 from [Releases](https://github.com/doom-9/prompt-pal/releases/latest). Its Swift source is at the [`v1.0.0`](https://github.com/doom-9/prompt-pal/tree/v1.0.0) tag.
+PromptPal is written with [NSH](https://nsh.dev): the UI in TSX (`src/`), the logic in Rust (`ext/promptpal-core`), and what touches the system in a layer of its own (`ext/promptpal-native`), so that Windows can follow. The Swift source of 1.0.0 is at the [`v1.0.0`](https://github.com/doom-9/prompt-pal/tree/v1.0.0) tag.
 
 Requirements: [rustup](https://rustup.rs). The repository pins the NSH and Rust versions, and the first run downloads them.
 
@@ -63,11 +82,22 @@ make
 # Download NSH and Rust
 make setup
 
-# Package and open the development build (macOS only; voice input so far)
+# Package and open the development build (macOS only)
 make app
+
+# Check before committing
+make check
+
+# Package a release into dist/ (macOS only), for Apple silicon
+make release
+
+# For Intel Macs as well
+make release ARCH=universal
 ```
 
-Releases are paused until the new version can be packaged.
+The development build is called PromptPalDev and keeps its data in `~/Library/Application Support/PromptPal Dev/`. It starts with a copy of the released app's prompts; after that neither affects the other. Both use the same shortcuts, so do not run them together.
+
+Pushing a `v*` tag packages and publishes a release.
 
 ## License
 

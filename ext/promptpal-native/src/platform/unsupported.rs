@@ -1,5 +1,7 @@
 //! Systems PromptPal does not run on yet: nothing is allowed.
 
+use std::path::Path;
+
 use promptpal_core::config::LegacySettings;
 use promptpal_core::voice::{Input, Microphone};
 use tokio::sync::mpsc::UnboundedSender;
@@ -51,3 +53,10 @@ pub fn legacy_settings() -> LegacySettings {
 pub fn pointer() -> ScreenPoint {
     ScreenPoint::default()
 }
+
+/// Not a development build.
+pub fn is_released_app() -> bool {
+    !cfg!(debug_assertions)
+}
+
+pub fn reveal(_file: &Path) {}

@@ -4,6 +4,7 @@
 pub mod audio;
 pub mod chat;
 pub mod config;
+pub mod conversation;
 mod file;
 pub mod hold;
 pub mod hotkey;

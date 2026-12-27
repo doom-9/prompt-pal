@@ -26,6 +26,10 @@ jobs:
         working-directory: ext/promptpal-native
         run: cargo clippy --locked --all-targets -- -D warnings
 
+      - name: Test the platform layer
+        if: matrix.os != 'windows-latest'
+        run: make test-native
+
       - name: Lint
         if: matrix.os == 'ubuntu-latest'
         run: make lint
@@ -42,5 +46,18 @@ jobs:
       - name: Check types
         run: make types
 
-      - name: Check the spike's types
-        run: make spike-check
+      - name: Test the UI
+        run: make test-ui
+
+  package:
+    # Its SDK has Liquid Glass.
+    runs-on: macos-26
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install NSH and Rust
+        run: make setup
+
+      - name: Package the development build
+        run: make app-package

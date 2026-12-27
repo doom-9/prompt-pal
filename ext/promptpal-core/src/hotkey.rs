@@ -30,23 +30,23 @@ impl fmt::Display for InvalidHotkey {
 
 impl std::error::Error for InvalidHotkey {}
 
-/// Keys NSH names by a word, and how to show them.
-const NAMED_KEYS: [(&str, &str); 15] = [
-    ("space", "Space"),
-    ("enter", "Return"),
-    ("tab", "Tab"),
-    ("backspace", "Delete"),
-    ("delete", "Forward Delete"),
-    ("escape", "Esc"),
-    ("insert", "Insert"),
-    ("up", "↑"),
-    ("down", "↓"),
-    ("left", "←"),
-    ("right", "→"),
-    ("home", "Home"),
-    ("end", "End"),
-    ("pageup", "Page Up"),
-    ("pagedown", "Page Down"),
+/// Keys NSH names by a word.
+const NAMED_KEYS: [&str; 15] = [
+    "space",
+    "enter",
+    "tab",
+    "backspace",
+    "delete",
+    "escape",
+    "insert",
+    "up",
+    "down",
+    "left",
+    "right",
+    "home",
+    "end",
+    "pageup",
+    "pagedown",
 ];
 
 /// The Mac's virtual key codes, which the Swift app stored.
@@ -91,25 +91,11 @@ impl Hotkey {
         })
     }
 
-    /// As macOS shows shortcuts: `⇧⌘ P`.
-    pub fn display_mac(&self) -> String {
-        let mut text: String = [
-            (self.ctrl, '⌃'),
-            (self.alt, '⌥'),
-            (self.shift, '⇧'),
-            (self.cmd, '⌘'),
-        ]
-        .into_iter()
-        .filter_map(|(held, symbol)| held.then_some(symbol))
-        .collect();
-        if !text.is_empty() {
-            text.push(' ');
-        }
-        match NAMED_KEYS.iter().find(|(name, _)| *name == self.key) {
-            Some((_, label)) => text.push_str(label),
-            None => text.push_str(&self.key.to_uppercase()),
-        }
-        text
+    /// Whether the key is also pressed to write or edit text, so that no app
+    /// may take it everywhere. Function keys are not.
+    pub(crate) fn types_text(&self) -> bool {
+        let is_function = self.key.len() > 1 && self.key.starts_with('f');
+        !(self.ctrl || self.alt || self.cmd || is_function)
     }
 }
 
@@ -179,7 +165,7 @@ fn key_name(key: &str) -> Option<&str> {
         .strip_prefix('f')
         .and_then(|number| number.parse().ok())
         .is_some_and(|number: u8| (1..=24).contains(&number));
-    let is_named = NAMED_KEYS.iter().any(|(named, _)| *named == name);
+    let is_named = NAMED_KEYS.contains(&name);
     (is_character || is_function || is_named).then_some(name)
 }
 

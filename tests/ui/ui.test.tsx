@@ -1,0 +1,373 @@
+import { type App, describe, expect, open, type OpenOptions, test } from "nsh/test";
+
+type Network = Exclude<OpenOptions["network"], "live" | undefined>;
+
+async function start(network?: Network) {
+  const app = await open("./Harness.tsx", { platform: "macos", network });
+  app.onDialog(() => "好");
+  return app;
+}
+const screen = (app: App) => app.texts().join("\n");
+
+/** The server answers at once: longer than this is a failure. */
+const appears = (app: App, selector: string) => app.waitFor(selector, { timeout: 1000 });
+
+async function report(app: App) {
+  await app.press("id:report");
+  return screen(app);
+}
+
+async function openPicker() {
+  const app = await start();
+  await app.press("id:picker");
+  expect(app.windowIds()).toContain("picker");
+  return app;
+}
+
+describe("voice", () => {
+  test("the HUD follows voice input", async () => {
+    const app = await start();
+    expect(app.windowIds()).not.toContain("voice-hud");
+    for (const [step, words] of [
+      ["recording", "正在录音…"],
+      ["transcribing", "正在识别语音…"],
+      ["copied", "已复制，按 ⌘V 粘贴"],
+      ["failed", "连接失败"],
+    ]) {
+      await app.press(`id:${step}`);
+      expect(app.windowIds()).toContain("voice-hud");
+      expect(screen(app)).toContain(words);
+    }
+    await app.press("id:idle");
+    expect(app.windowIds()).not.toContain("voice-hud");
+    await app.press("id:recording here");
+    expect(app.windowIds()).not.toContain("voice-hud");
+  });
+});
+
+describe("picker", () => {
+  test("arrow and enter copy the selected prompt and close", async () => {
+    const app = await openPicker();
+    await app.keyboard.press("down");
+    await app.keyboard.press("enter");
+    expect(app.clipboard()).toBe("检查边界条件");
+    expect(app.windowIds()).not.toContain("picker");
+    expect(await report(app)).toContain("uses b");
+  });
+
+  test("the selection stops at both ends", async () => {
+    const app = await openPicker();
+    await app.keyboard.press("up");
+    for (let i = 0; i < 9; i++) await app.keyboard.press("down");
+    await app.keyboard.press("enter");
+    expect(app.clipboard()).toBe("内容六");
+  });
+
+  test("typing filters and selects the first match", async () => {
+    const app = await openPicker();
+    await app.keyboard.press("down");
+    await app.type("id:search", "debug");
+    expect(screen(app)).not.toContain("Code Review");
+    await app.keyboard.press("enter");
+    expect(app.clipboard()).toBe("定位根因");
+  });
+
+  test("a click copies, and keeps line breaks", async () => {
+    const app = await openPicker();
+    await app.press("text:Plan Mode");
+    expect(app.clipboard()).toBe("先出方案\n再写代码");
+  });
+
+  test("⌘1 to ⌘5 copy, ⌘6 does not", async () => {
+    const app = await openPicker();
+    await app.keyboard.press("mod+6");
+    expect(app.windowIds()).toContain("picker");
+    await app.keyboard.press("mod+5");
+    expect(app.clipboard()).toBe("内容五");
+  });
+
+  test("keys belong to the input method while it composes", async () => {
+    const app = await openPicker();
+    await app.compose("id:search", "ce shi");
+    await app.keyboard.press("enter");
+    expect(app.windowIds()).toContain("picker");
+    expect(app.clipboard()).toBe(null);
+  });
+
+  test("nothing matches, then the search is cleared", async () => {
+    const app = await openPicker();
+    await app.type("id:search", "zzz");
+    expect(screen(app)).toContain("没有匹配的 Prompt");
+    await app.keyboard.press("enter");
+    expect(app.windowIds()).toContain("picker");
+    await app.press("id:clear");
+    expect(screen(app)).toContain("Plan Mode");
+  });
+
+  test("an empty list tells how to start", async () => {
+    const app = await start();
+    await app.press("id:no prompts");
+    await app.press("id:picker");
+    expect(screen(app)).toContain("还没有 Prompt，按 ⌘N 新建一条");
+  });
+
+  test("escape closes, and it opens again with an empty search", async () => {
+    const app = await openPicker();
+    await app.type("id:search", "debug");
+    await app.keyboard.press("escape");
+    expect(app.windowIds()).not.toContain("picker");
+    await app.press("id:picker");
+    expect(app.value("id:search")).toBe("");
+    expect(screen(app)).toContain("Plan Mode");
+  });
+
+  test("⌘N and ⌘, close it and open the management window", async () => {
+    const app = await openPicker();
+    await app.keyboard.press("mod+,");
+    expect(app.windowIds()).not.toContain("picker");
+    expect(app.windowIds()).toContain("management");
+    expect(app.value("id:title")).toBe("Plan Mode");
+    await app.press("id:picker");
+    await app.keyboard.press("mod+n");
+    expect(app.windowIds()).not.toContain("picker");
+    expect(app.value("id:title")).toBe("");
+  });
+});
+
+describe("shortcuts", () => {
+  test("a shortcut opens and closes the picker", async () => {
+    const app = await start();
+    await app.press("id:listen");
+    await app.press("id:press alt+space");
+    expect(app.windowIds()).toContain("picker");
+    await app.keyboard.press("escape");
+    await app.press("id:press alt+space twice");
+    await app.wait(100);
+    expect(app.windowIds()).not.toContain("picker");
+  });
+
+  test("a new shortcut takes the place of the old one", async () => {
+    const app = await start();
+    await app.press("id:listen");
+    await app.press("id:change to alt+p");
+    const now = await report(app);
+    expect(now).toContain("shortcuts alt+p");
+    expect(now).toContain("label ⌥P");
+    await app.press("id:press alt+p");
+    expect(app.windowIds()).toContain("picker");
+  });
+
+  test("the old shortcut stays when the new one is taken", async () => {
+    const app = await start();
+    await app.press("id:listen");
+    await app.press("id:change to alt+t");
+    await app.press("id:change to alt+a");
+    expect(app.dialogs().map(({ title }) => title)).toEqual(["快捷键注册失败", "不能使用这个快捷键"]);
+    expect(await report(app)).toContain("shortcuts alt+space");
+  });
+
+  test("tells at the start when the shortcut is taken", async () => {
+    const app = await start();
+    await app.press("id:listen taken");
+    expect(app.dialogs().map(({ title }) => title)).toEqual(["快速选择快捷键注册失败"]);
+  });
+});
+
+describe("quick ask", () => {
+  const reply = { "POST http://model/chat": { body: "你", parts: [{ body: "好", delay: 20 }] } };
+
+  async function openQuickAsk(network?: Network) {
+    const app = await start(network);
+    await app.press("id:quick ask");
+    expect(app.windowIds()).toContain("quick-ask");
+    return app;
+  }
+
+  async function askInput(app: App, question: string) {
+    await app.type("id:question", question);
+    await app.keyboard.press("enter");
+  }
+
+  test("a question is sent and its reply shown and copied", async () => {
+    const app = await openQuickAsk(reply);
+    expect(screen(app)).toContain("按住 ⌥ 说话，松开自动发送");
+    await askInput(app, "在吗");
+    await appears(app, "id:copy-reply");
+    expect(app.value("id:question")).toBe("");
+    expect(screen(app)).toContain("在吗");
+    const [request] = app.requests();
+    expect(request?.body).toBe("在吗");
+    expect(JSON.stringify(request?.headers).toLowerCase()).toContain("bearer key");
+    await app.press("id:copy-reply");
+    expect(app.clipboard()).toBe("你好");
+  });
+
+  test("what is spoken while it is open is a question", async () => {
+    const app = await openQuickAsk(reply);
+    expect(await report(app)).toContain("delivers here true");
+    await app.press("id:say 你好");
+    await appears(app, "id:copy-reply");
+    expect(app.requests().map(({ body }) => body)).toEqual(["你好"]);
+    await app.press("id:quick ask");
+    expect(await report(app)).toContain("delivers here false");
+    await app.press("id:say 你好");
+    expect(app.requests().length).toBe(1);
+  });
+
+  test("shows voice input in place of the HUD", async () => {
+    const app = await openQuickAsk();
+    await app.press("id:recording here");
+    expect(screen(app)).toContain("正在录音… 松开 ⌥ 发送给模型");
+    expect(app.windowIds()).not.toContain("voice-hud");
+  });
+
+  test("a reply is stopped", async () => {
+    const app = await openQuickAsk({ "POST http://model/chat": { body: "半句", open: true } });
+    await askInput(app, "在吗");
+    await appears(app, "text:半句");
+    await app.press("id:stop");
+    expect(screen(app)).toContain("半句");
+    expect(screen(app)).not.toContain("无法连接");
+    await appears(app, "id:send");
+  });
+
+  test("errors show and go", async () => {
+    const app = await openQuickAsk({ "POST http://model/chat": { status: 404, body: "no model" } });
+    await askInput(app, "在吗");
+    await appears(app, "id:dismiss");
+    expect(screen(app)).toContain("HTTP 404：no model");
+    await app.press("id:dismiss");
+    expect(screen(app)).not.toContain("HTTP 404");
+  });
+
+  test("no connection is an error", async () => {
+    const app = await openQuickAsk({ "POST http://model/chat": { error: "refused" } });
+    await askInput(app, "在吗");
+    await appears(app, "id:dismiss");
+    expect(screen(app)).toContain("无法连接");
+  });
+
+  test("⌘K starts again, and closing forgets", async () => {
+    const app = await openQuickAsk(reply);
+    await askInput(app, "在吗");
+    await appears(app, "id:copy-reply");
+    await app.keyboard.press("mod+k");
+    expect(screen(app)).not.toContain("在吗");
+    await askInput(app, "还在吗");
+    await appears(app, "id:copy-reply");
+    await app.keyboard.press("escape");
+    expect(app.windowIds()).not.toContain("quick-ask");
+    await app.press("id:quick ask");
+    expect(screen(app)).not.toContain("还在吗");
+  });
+
+  test("it stays when another window takes the focus", async () => {
+    const app = await openQuickAsk();
+    await app.press("id:manage");
+    expect(app.windowIds()).toContain("quick-ask");
+  });
+
+  test("⌘, closes it and opens the settings", async () => {
+    const app = await openQuickAsk();
+    await app.keyboard.press("mod+,");
+    expect(app.windowIds()).not.toContain("quick-ask");
+    expect(screen(app)).toContain("开机自动启动");
+  });
+});
+
+describe("management", () => {
+  async function openManagement() {
+    const app = await start();
+    await app.press("id:manage");
+    expect(app.windowIds()).toContain("management");
+    return app;
+  }
+
+  test("edits are saved for the prompt they belong to", async () => {
+    const app = await openManagement();
+    expect(app.value("id:title")).toBe("Plan Mode");
+    await app.press("text:Code Review");
+    expect(app.value("id:content")).toBe("检查边界条件");
+    await app.type("id:content", "改过了");
+    await app.press("text:Plan Mode");
+    expect(app.value("id:content")).toBe("先出方案\n再写代码");
+    await app.press("text:Code Review");
+    expect(app.value("id:content")).toBe("检查边界条件改过了");
+  });
+
+  test("creates, pins, copies and deletes", async () => {
+    const app = await openManagement();
+    await app.type("id:filter", "debug");
+    await app.press("id:create");
+    expect(app.value("id:filter")).toBe("");
+    expect(app.value("id:title")).toBe("");
+    await app.type("id:title", "新的");
+    await app.type("id:content", "正文");
+    await app.press("id:copy");
+    expect(app.clipboard()).toBe("正文");
+    await app.press("id:pin");
+    expect(app.value("id:title")).toBe("新的");
+    await app.press("id:delete");
+    expect(screen(app)).not.toContain("新的");
+    expect(app.value("id:title")).toBe("Plan Mode");
+  });
+
+  test("the last prompt can be deleted", async () => {
+    const app = await openManagement();
+    for (let i = 0; i < 6; i++) await app.press("id:delete");
+    expect(screen(app)).toContain("点右上角的“新建”写一条");
+  });
+
+  test("the filter and the arrow keys find a prompt", async () => {
+    const app = await openManagement();
+    await app.type("id:filter", "o");
+    await app.keyboard.press("down");
+    expect(app.value("id:title")).toBe("Code Review");
+    await app.keyboard.press("down");
+    expect(app.value("id:title")).toBe("Debug Root Cause");
+    await app.type("id:filter", "zzz");
+    expect(screen(app)).toContain("没有匹配的 Prompt");
+  });
+
+  test("opening it again keeps the prompt, from the settings too", async () => {
+    const app = await openManagement();
+    await app.press("text:Code Review");
+    await app.press("id:open-settings");
+    expect(screen(app)).toContain("开机自动启动");
+    await app.press("id:back");
+    expect(app.value("id:title")).toBe("Code Review");
+  });
+
+  test("⌘W closes the window", async () => {
+    const app = await openManagement();
+    await app.keyboard.press("mod+w");
+    expect(app.windowIds()).not.toContain("management");
+  });
+
+  test("settings are saved", async () => {
+    const app = await openManagement();
+    await app.press("id:open-settings");
+    await app.press("id:launch-at-login");
+    await app.press("id:page-quickAsk");
+    await app.type("id:chat-model", "-large");
+    await app.press("id:page-voice");
+    await app.press("id:voice-enabled");
+    await app.press("id:voice-pause");
+    const now = await report(app);
+    expect(now).toContain('"model":"qwen-large"');
+    expect(now).toContain('"systemPrompt":"简洁"');
+    expect(now).toContain('"enabled":false');
+    expect(now).toContain('"pauseMedia":false');
+    expect(now).toContain("launches true");
+  });
+
+  test("a shortcut goes back to its default", async () => {
+    const app = await openManagement();
+    await app.press("id:change to alt+p");
+    await app.press("id:open-settings");
+    await app.press("id:page-shortcuts");
+    expect(screen(app)).toContain("⌥P");
+    await app.press("id:reset-picker");
+    expect(await report(app)).toContain("label ⌥Space");
+  });
+});

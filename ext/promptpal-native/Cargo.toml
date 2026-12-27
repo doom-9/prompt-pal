@@ -11,6 +11,7 @@ description = "PromptPal's bridge to TSX and to the system"
 nsh-core = "=0.11.0"
 promptpal-core = { path = "../promptpal-core" }
 tokio = { version = "1", default-features = false, features = ["sync", "time"] }
+uuid = "1"
 
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
 cpal = "0.18"

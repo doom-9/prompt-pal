@@ -4,7 +4,9 @@
 
 use std::fs;
 
-use promptpal_core::config::{Config, ConfigStore, LegacySettings, QuickAskConfig, VoiceConfig};
+use promptpal_core::config::{
+    Config, ConfigStore, LegacySettings, QuickAskConfig, Shortcut, VoiceConfig,
+};
 use promptpal_core::hotkey::Hotkey;
 
 fn hotkey(text: &str) -> Hotkey {
@@ -25,7 +27,6 @@ fn round_trip(config: &Config) -> Config {
 fn the_default_hotkey_is_option_space() {
     let config = Config::default();
     assert_eq!(config.hotkey.to_string(), "alt+space");
-    assert_eq!(config.hotkey.display_mac(), "⌥ Space");
 }
 
 #[test]
@@ -38,17 +39,9 @@ fn a_hotkey_survives_saving() {
 }
 
 #[test]
-fn shows_modifiers_and_key_as_macos_does() {
-    assert_eq!(hotkey("cmd+shift+p").display_mac(), "⇧⌘ P");
-    assert_eq!(hotkey("ctrl+f5").display_mac(), "⌃ F5");
-    assert_eq!(hotkey("space").display_mac(), "Space");
-}
-
-#[test]
 fn the_default_quick_ask_hotkey_is_option_a() {
     let hotkey = QuickAskConfig::default().hotkey;
     assert_eq!(hotkey.to_string(), "alt+a");
-    assert_eq!(hotkey.display_mac(), "⌥ A");
 }
 
 #[test]
@@ -202,4 +195,33 @@ fn debug_output_hides_keys() {
     config.quick_ask.api_key = "secret-key".into();
     config.voice.api_key = "secret-key".into();
     assert!(!format!("{config:?}").contains("secret-key"));
+}
+
+#[test]
+fn a_shortcut_changes_for_one_action_only() {
+    let config = Config::default();
+    let changed = config
+        .with_shortcut(Shortcut::Picker, "cmd+shift+p")
+        .unwrap();
+    assert_eq!(*changed.shortcut(Shortcut::Picker), hotkey("cmd+shift+p"));
+    assert_eq!(changed.quick_ask, config.quick_ask);
+
+    let changed = config.with_shortcut(Shortcut::QuickAsk, "f5").unwrap();
+    assert_eq!(*changed.shortcut(Shortcut::QuickAsk), hotkey("f5"));
+    assert_eq!(changed.hotkey, config.hotkey);
+}
+
+#[test]
+fn refuses_shortcuts_that_would_break_typing_or_another_action() {
+    let config = Config::default();
+    for text in ["", "a", "shift+a", "shift+space", "backspace"] {
+        assert!(
+            config.with_shortcut(Shortcut::Picker, text).is_err(),
+            "{text}"
+        );
+    }
+    let taken = config.with_shortcut(Shortcut::Picker, "option+a");
+    assert_eq!(taken.unwrap_err(), "这个快捷键已经用于速问");
+    let taken = config.with_shortcut(Shortcut::QuickAsk, "alt+space");
+    assert_eq!(taken.unwrap_err(), "这个快捷键已经用于快速选择");
 }

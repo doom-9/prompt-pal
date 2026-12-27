@@ -47,6 +47,18 @@ impl Prompt {
             title => title,
         }
     }
+
+    /// The start of the content on one line, never blank.
+    pub fn preview(&self) -> String {
+        const LENGTH: usize = 200;
+        let start: String = self.content.trim_start().chars().take(LENGTH).collect();
+        let words: Vec<&str> = start.split_whitespace().collect();
+        if words.is_empty() {
+            "（空内容）".to_owned()
+        } else {
+            words.join(" ")
+        }
+    }
 }
 
 fn uppercase<S: serde::Serializer>(id: &Uuid, serializer: S) -> Result<S::Ok, S::Error> {

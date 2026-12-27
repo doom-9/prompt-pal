@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::file::{Access, back_up, write_atomic};
-use crate::hotkey::Hotkey;
+use crate::hotkey::{Hotkey, InvalidHotkey};
 
 const LOCAL_SERVER: &str = "http://127.0.0.1:8000";
 
@@ -79,6 +79,46 @@ impl Default for VoiceConfig {
             restore_clipboard: true,
             pause_media_during_recording: true,
         }
+    }
+}
+
+/// The actions that have a global shortcut.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shortcut {
+    Picker,
+    QuickAsk,
+}
+
+impl Config {
+    pub fn shortcut(&self, action: Shortcut) -> &Hotkey {
+        match action {
+            Shortcut::Picker => &self.hotkey,
+            Shortcut::QuickAsk => &self.quick_ask.hotkey,
+        }
+    }
+
+    /// These settings with another shortcut for `action`, or why it can not
+    /// have that one.
+    pub fn with_shortcut(&self, action: Shortcut, text: &str) -> Result<Self, String> {
+        let hotkey: Hotkey = text
+            .parse()
+            .map_err(|error: InvalidHotkey| error.to_string())?;
+        if hotkey.types_text() {
+            return Err("快捷键需要包含 ⌘、⌥ 或 ⌃，否则会影响正常打字".to_owned());
+        }
+        let (other, name) = match action {
+            Shortcut::Picker => (Shortcut::QuickAsk, "速问"),
+            Shortcut::QuickAsk => (Shortcut::Picker, "快速选择"),
+        };
+        if hotkey == *self.shortcut(other) {
+            return Err(format!("这个快捷键已经用于{name}"));
+        }
+        let mut changed = self.clone();
+        match action {
+            Shortcut::Picker => changed.hotkey = hotkey,
+            Shortcut::QuickAsk => changed.quick_ask.hotkey = hotkey,
+        }
+        Ok(changed)
     }
 }
 

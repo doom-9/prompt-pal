@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Runs the UI tests on a copy of the app whose Rust crate is replaced by
+# tests/ui/promptpal-native.ts.
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+WORK_DIR="$(mktemp -d)"
+trap 'rm -rf "$WORK_DIR"' EXIT
+
+cp -R "$ROOT_DIR/src" "$ROOT_DIR/tests/ui/"*.{tsx,json} "$WORK_DIR"
+mkdir -p "$WORK_DIR/node_modules/promptpal-native"
+cp "$ROOT_DIR/tests/ui/promptpal-native.ts" "$WORK_DIR/node_modules/promptpal-native/index.ts"
+
+cd "$WORK_DIR"
+"$ROOT_DIR/scripts/nsh" test "$@"

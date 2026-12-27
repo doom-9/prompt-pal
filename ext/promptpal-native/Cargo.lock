@@ -1276,6 +1276,7 @@ dependencies = [
  "objc2-foundation",
  "promptpal-core",
  "tokio",
+ "uuid",
 ]
 
 [[package]]
