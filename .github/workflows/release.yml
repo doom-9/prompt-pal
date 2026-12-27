@@ -1,9 +1,8 @@
 name: Release
 
+# Paused during the NSH rewrite: the steps below still build the removed Swift
+# app. Restore the tag trigger and drop `if: false` once NSH can package it.
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       version:
@@ -16,6 +15,7 @@ permissions:
 
 jobs:
   build-and-release:
+    if: false
     runs-on: macos-15
     steps:
       - name: Checkout

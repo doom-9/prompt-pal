@@ -1,0 +1,15 @@
+{
+  "name": "PromptPalSpike",
+  "id": "com.promptpal.spike",
+  "version": "0.0.1",
+  "build": 1,
+  "dependencies": {
+    "promptpalspike-native": { "path": "ext/promptpalspike-native" }
+  },
+  "capabilities": {
+    "application": true,
+    "clipboard": true,
+    "windows": { "kinds": ["normal", "popup", "overlay"], "overlay": true }
+  },
+  "macos": { "activationPolicy": "accessory" }
+}

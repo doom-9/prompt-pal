@@ -50,29 +50,21 @@
 - 若文件意外损坏，启动时会自动备份为同目录下的 `.bak` 文件并在界面给出提示。
 - 首次启动会自动预置 3 条常用编程 Prompt 示例，可随时修改或删除。
 
-## 从源码构建与打包
+## 开发
 
-环境要求：macOS 14.0+、Xcode / Swift 6.0+。
+正在用 [NSH](https://nsh.dev)（Rust + TSX）重写，以便以后支持 Windows。重写期间这里还不能构建出完整应用，请从 [Releases](https://github.com/doom-9/prompt-pal/releases/latest) 下载 1.0.0。1.0.0 的 Swift 源码见 [`v1.0.0`](https://github.com/doom-9/prompt-pal/tree/v1.0.0) 标签。
 
-```bash
-# 运行单元测试
-swift test
-
-# 仅构建当前架构的 .app（输出到 dist/PromptPal.app）
-./scripts/build-app.sh
-
-# 构建通用二进制（arm64 + x86_64）并打包 .dmg / .zip / .sha256
-./scripts/build-app.sh --universal --package
-```
-
-### 发布新版本
-
-仓库已配置 GitHub Actions（[release.yml](.github/workflows/release.yml)），推送形如 `v*` 的标签即可自动跑测试、构建通用二进制并发布 `.dmg` / `.zip` / `.sha256` 到 GitHub Releases：
+环境要求：[rustup](https://rustup.rs)。NSH 和 Rust 的版本都由仓库固定，首次运行会自动下载。
 
 ```bash
-git tag v1.0.0
-git push origin v1.0.0
+# 查看全部命令
+make
+
+# 下载 NSH 和 Rust
+make setup
 ```
+
+发布流程暂停，等新版可以打包后恢复。
 
 ## License
 

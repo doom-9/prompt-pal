@@ -50,29 +50,21 @@ Download the latest Universal Binary (Apple Silicon & Intel) from [GitHub Releas
 - If `prompts.json` is ever corrupted, PromptPal automatically rotates it to a timestamped `.bak` file in the same directory and notifies you in the UI.
 - First launch seeds 3 starter prompts so you can test the workflow right away.
 
-## Build from Source & Package
+## Development
 
-Requirements: macOS 14.0+, Xcode / Swift 6.0+.
+PromptPal is being rewritten with [NSH](https://nsh.dev) (Rust + TSX) so that it can support Windows later. Until that is done this branch does not build the full app: download 1.0.0 from [Releases](https://github.com/doom-9/prompt-pal/releases/latest). Its Swift source is at the [`v1.0.0`](https://github.com/doom-9/prompt-pal/tree/v1.0.0) tag.
 
-```bash
-# Run unit tests
-swift test
-
-# Build .app for the current architecture (outputs to dist/PromptPal.app)
-./scripts/build-app.sh
-
-# Build universal binary (arm64 + x86_64) and package .dmg / .zip / .sha256
-./scripts/build-app.sh --universal --package
-```
-
-### Releasing a New Version
-
-GitHub Actions ([release.yml](.github/workflows/release.yml)) automatically runs tests, builds universal `.dmg` / `.zip` / `.sha256` artifacts, and publishes a GitHub Release when a `v*` tag is pushed:
+Requirements: [rustup](https://rustup.rs). The repository pins the NSH and Rust versions, and the first run downloads them.
 
 ```bash
-git tag v1.0.0
-git push origin v1.0.0
+# List all commands
+make
+
+# Download NSH and Rust
+make setup
 ```
+
+Releases are paused until the new version can be packaged.
 
 ## License
 

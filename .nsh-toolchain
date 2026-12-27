@@ -1,0 +1,8 @@
+# 本项目使用的 NSH 版本，由 scripts/nsh 读取。
+# 升级：改 version 和下面的 sha256（GitHub Release 页每个文件都有），
+# 同时改 ext/*/Cargo.toml 里的 nsh-* 版本，再跑一遍检查。
+version 0.11.0
+sha256 macos-arm64 0a226c02f5fed9f2259394f8aabd0ffb5bbdbdf226711ea4be429639ca91761c
+sha256 macos-x86_64 dea350654299c81bfbaf2bfbad4a9bbc870e565da49b327f8e489cd38c0370b2
+sha256 linux-arm64 c2b75bdb91ee7eb65af74b26f2a74f7e446e73c6675ef7db9666caea1b7040de
+sha256 linux-x86_64 518c8536ce9c4bbcf47b5827af70404027a2bb7d287c05f1537d0dbbdd4dc287

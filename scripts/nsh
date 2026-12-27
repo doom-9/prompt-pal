@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Runs this project's own NSH, at the version .nsh-toolchain pins. The first
+# run downloads it into .tools/ (ignored by git); a global nsh is never used.
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PIN_FILE="$ROOT_DIR/.nsh-toolchain"
+
+fail() {
+    echo "scripts/nsh: $*" >&2
+    exit 1
+}
+
+case "$(uname -s)" in
+    Darwin) OS="macos" ;;
+    Linux) OS="linux" ;;
+    *) fail "unsupported system: $(uname -s)" ;;
+esac
+case "$(uname -m)" in
+    arm64 | aarch64) ARCH="arm64" ;;
+    x86_64) ARCH="x86_64" ;;
+    *) fail "unsupported processor: $(uname -m)" ;;
+esac
+PLATFORM="$OS-$ARCH"
+
+VERSION="$(awk '$1 == "version" { print $2 }' "$PIN_FILE")"
+EXPECTED="$(awk -v p="$PLATFORM" '$1 == "sha256" && $2 == p { print $3 }' "$PIN_FILE")"
+[[ -n "$VERSION" ]] || fail "no version in $PIN_FILE"
+[[ -n "$EXPECTED" ]] || fail "no sha256 for $PLATFORM in $PIN_FILE"
+
+# Keyed by platform: a Mac and a Linux VM may share this directory.
+INSTALL_DIR="$ROOT_DIR/.tools/nsh/$VERSION/$PLATFORM"
+
+install_nsh() {
+    local parent staging archive actual
+    parent="$(dirname "$INSTALL_DIR")"
+    mkdir -p "$parent"
+    staging="$(mktemp -d "$parent/.install.XXXXXX")"
+    # shellcheck disable=SC2064
+    trap "rm -rf '$staging'" EXIT
+    archive="$staging/nsh.tar.gz"
+
+    echo "Downloading NSH $VERSION ($PLATFORM) into .tools/..." >&2
+    curl -fL --progress-bar -o "$archive" \
+        "https://github.com/longbridge/nsh/releases/download/v$VERSION/nsh-$PLATFORM.tar.gz"
+
+    if command -v sha256sum >/dev/null 2>&1; then
+        actual="$(sha256sum "$archive" | awk '{ print $1 }')"
+    else
+        actual="$(shasum -a 256 "$archive" | awk '{ print $1 }')"
+    fi
+    [[ "$actual" == "$EXPECTED" ]] || fail "checksum mismatch: expected $EXPECTED, got $actual"
+
+    tar -xzf "$archive" -C "$staging"
+    [[ -x "$staging/nsh/bin/nsh" ]] || fail "the archive has no nsh/bin/nsh"
+    # Another run may have finished first; its copy is the same.
+    [[ -e "$INSTALL_DIR" ]] || mv "$staging/nsh" "$INSTALL_DIR"
+    rm -rf "$staging"
+    trap - EXIT
+}
+
+if [[ "${1:-}" == "upgrade" ]]; then
+    fail "the version is pinned; to upgrade, edit .nsh-toolchain"
+fi
+
+[[ -x "$INSTALL_DIR/bin/nsh" ]] || install_nsh
+
+export NSH_CACHE="$ROOT_DIR/.tools/nsh-cache/$PLATFORM"
+exec "$INSTALL_DIR/bin/nsh" "$@"

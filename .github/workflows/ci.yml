@@ -7,17 +7,32 @@ on:
     branches: [main]
 
 jobs:
-  test-and-build:
-    runs-on: macos-15
+  core:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Show Swift version
-        run: swift --version
+      - name: Test the core
+        working-directory: ext/promptpal-core
+        run: cargo test --locked
 
-      - name: Run unit tests
-        run: swift test
+      - name: Lint the core
+        if: matrix.os == 'ubuntu-latest'
+        run: make lint
 
-      - name: Build universal app bundle
-        run: ./scripts/build-app.sh --universal
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install NSH and Rust
+        run: make setup
+
+      - name: Check types
+        run: make spike-check

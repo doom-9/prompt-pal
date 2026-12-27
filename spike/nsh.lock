@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "promptpalspike-native",
+      "version": "0.1.0",
+      "path": "ext/promptpalspike-native",
+      "module": "promptpalspike-native"
+    }
+  ]
+}
