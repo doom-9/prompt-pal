@@ -2,7 +2,7 @@
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Application, GlobalShortcut, Window } from "nsh/desktop";
-import { delivered, deliversHere, setItems, settingsState, uses, voiceState } from "promptpal-native";
+import { delivered, deliversHere, setItems, settingsState, times, uses, voiceState } from "promptpal-native";
 import { changeShortcut, onShortcut, shortcutLabel } from "./src/shortcuts";
 import { Management } from "./src/windows/management/Management";
 import { createPrompt, openManagement, openSettings } from "./src/windows/management/navigation";
@@ -39,10 +39,12 @@ const show = (phase: typeof voiceState extends () => { phase: infer P } ? P : ne
 const STEPS: Record<string, () => unknown> = {
   recording: () => show("recording"),
   transcribing: () => show("transcribing"),
+  polishing: () => show("polishing"),
   copied: () => show("copied"),
   failed: () => show("failed", "连接失败"),
   idle: () => show("idle"),
   "recording here": () => show("recording", "", true),
+  "take time": () => times.set({ transcribing: 0.62, polishing: times().transcribing && 1.84 }),
   picker: () => togglePicker(),
   "quick ask": () => toggleQuickAsk(),
   manage: () => openManagement(),

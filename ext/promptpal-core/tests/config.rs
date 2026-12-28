@@ -5,7 +5,7 @@
 use std::fs;
 
 use promptpal_core::config::{
-    Config, ConfigStore, LegacySettings, QuickAskConfig, Shortcut, VoiceConfig,
+    Config, ConfigStore, LegacySettings, Polish, QuickAskConfig, Shortcut, VoiceConfig,
 };
 use promptpal_core::hotkey::Hotkey;
 
@@ -71,6 +71,10 @@ fn voice_settings_survive_saving() {
             hold_delay_ms: 325,
             restore_clipboard: false,
             pause_media_during_recording: false,
+            polish: Polish::Formal,
+            polish_model: "Qwen4-4B".into(),
+            vocabulary: "PromptPal\noMLX".into(),
+            read_screen: true,
         },
         ..Config::default()
     };
@@ -125,6 +129,7 @@ fn imports_the_swift_apps_settings_once() {
             hold_delay_ms: 325,
             restore_clipboard: false,
             pause_media_during_recording: false,
+            ..VoiceConfig::default()
         }
     );
     let again = ConfigStore::open(&path, || panic!("imported already"));

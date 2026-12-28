@@ -7,7 +7,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use nsh_core::prelude::*;
-use promptpal_core::config::{Config, ConfigStore, QuickAskConfig, Shortcut, VoiceConfig};
+use promptpal_core::config::{Config, ConfigStore, Polish, QuickAskConfig, Shortcut, VoiceConfig};
 use promptpal_core::prompt::Prompt;
 use promptpal_core::store::{PromptStore, SAVE_DELAY};
 use uuid::Uuid;
@@ -103,6 +103,46 @@ pub struct VoiceSettings {
     pub restore_clipboard: bool,
     /// Recording pauses music and videos.
     pub pause_media: bool,
+    /// What happens to a text before it is pasted.
+    pub polish: PolishStyle,
+    /// The model that polishes; empty: Quick Ask's.
+    pub polish_model: String,
+    /// Names and terms the models should know, one a line.
+    pub vocabulary: String,
+    /// Models on this computer get the text of the window in front as a hint.
+    pub read_screen: bool,
+}
+
+/// What happens to a spoken text before it is pasted.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PropEnum)]
+pub enum PolishStyle {
+    /// Nothing.
+    Off,
+    /// Filler words and repetitions go.
+    #[default]
+    Light,
+    /// It becomes formal as well.
+    Formal,
+}
+
+impl From<Polish> for PolishStyle {
+    fn from(polish: Polish) -> Self {
+        match polish {
+            Polish::Off => Self::Off,
+            Polish::Light => Self::Light,
+            Polish::Formal => Self::Formal,
+        }
+    }
+}
+
+impl From<PolishStyle> for Polish {
+    fn from(style: PolishStyle) -> Self {
+        match style {
+            PolishStyle::Off => Self::Off,
+            PolishStyle::Light => Self::Light,
+            PolishStyle::Formal => Self::Formal,
+        }
+    }
 }
 
 impl From<&QuickAskConfig> for QuickAskSettings {
@@ -127,6 +167,10 @@ impl From<&VoiceConfig> for VoiceSettings {
             hold_delay_ms: config.hold_delay_ms,
             restore_clipboard: config.restore_clipboard,
             pause_media: config.pause_media_during_recording,
+            polish: config.polish.into(),
+            polish_model: config.polish_model.clone(),
+            vocabulary: config.vocabulary.clone(),
+            read_screen: config.read_screen,
         }
     }
 }
@@ -142,6 +186,10 @@ impl From<VoiceSettings> for VoiceConfig {
             hold_delay_ms: settings.hold_delay_ms,
             restore_clipboard: settings.restore_clipboard,
             pause_media_during_recording: settings.pause_media,
+            polish: settings.polish.into(),
+            polish_model: settings.polish_model,
+            vocabulary: settings.vocabulary,
+            read_screen: settings.read_screen,
         }
     }
 }

@@ -13,7 +13,7 @@ A macOS menu bar tool: pick prompts quickly, ask a local model from anywhere, an
 
 - **Picker**: `⌥ Space` opens a floating panel, over full-screen and tiled terminals too. Search and copy a prompt. Pinned prompts come first, the rest by how often and how recently you used them.
 - **Quick Ask**: `⌥ A` asks a local model. Replies stream in, and you can ask follow-ups. While the panel is open, hold `⌥` to speak and let go to send.
-- **Voice input**: hold `⌥` in any app, speak, and let go: the text is typed at the cursor. The recording status grows out of the notch, or shows at the top of screens without one. Music and videos pause while you speak.
+- **Voice input**: hold `⌥` in any app, speak, and let go: the text is typed at the cursor. Quick Ask's model first drops filler words and tidies the sentences (you can turn this off, or make the text formal), and a list of your own words helps with names and terms. If you turn it on, models on this Mac also get the text of the current window as a hint. The recording status grows down from the notch, or shows at the top of screens without one. Music and videos pause while you speak.
 - **Management window**: edit, pin and delete prompts, and change shortcuts, models and voice input. Changes are saved as you make them.
 - **Liquid Glass** on macOS 26 and later, the system's blur before that.
 
@@ -36,13 +36,14 @@ Download the latest Universal Binary (Apple Silicon & Intel) from [GitHub Releas
 
 ## Permissions
 
-The picker and typed questions need no permissions. Voice input needs three, which you can grant one by one under Settings → 语音输入 (Voice Input):
+The picker and typed questions need no permissions. Voice input needs the first three, and the last one only if you let it read the current window. You can grant them one by one under Settings → 语音输入 (Voice Input):
 
 | Permission | Used to |
 | --- | --- |
 | Input Monitoring | Notice that `⌥` is held |
 | Microphone | Record |
 | Accessibility ("System & App Protection Override" on recent macOS) | Paste the text into the current app. Without it the text stays on the clipboard: press `⌘V` |
+| Screen Recording (optional, off by default) | Read the text of the current window once as recording starts. The picture is not saved, the text only goes to models on this Mac, and password managers are never read |
 
 Restart PromptPal after granting them. Releases are signed ad hoc, so you may have to grant them again after an update.
 

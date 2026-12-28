@@ -4,9 +4,10 @@
 
 use std::time::Duration;
 
-use crate::config::VoiceConfig;
+use crate::config::{Polish, VoiceConfig};
 use crate::hold::{Action, HoldDetector};
 use crate::media::{MediaSession, PauseId};
+use crate::polish;
 
 const MIN_HOLD: Duration = Duration::from_millis(50);
 const MESSAGE_TIME: Duration = Duration::from_millis(2600);
@@ -31,6 +32,7 @@ pub enum Phase {
     Idle,
     Recording,
     Transcribing,
+    Polishing,
     /// The text waits on the clipboard: pasting is not allowed.
     Copied,
     Failed(String),
@@ -51,6 +53,8 @@ pub enum Input {
     Recorded(Ticket, Option<Vec<u8>>),
     /// The text, or a message for the user.
     Transcribed(Ticket, Result<String, String>),
+    /// The polished text, or a message for the user.
+    Polished(Ticket, Result<String, String>),
     /// `false`: the text was only copied.
     Pasted(Ticket, bool),
     PauseReplied(PauseId, bool),
@@ -69,6 +73,12 @@ pub enum Effect {
     AskForMicrophone,
     /// Report `RecordingFailed` if it does.
     StartRecording(Ticket),
+    /// Find out what the window in front says, for this recording's
+    /// `Transcribe` and `Polish`.
+    ReadScreen,
+    /// Let the model that polishes get ready for this recording's `Polish`,
+    /// after `ReadScreen`.
+    PreparePolish,
     /// Report `Recorded`, or `RecordingFailed`.
     StopRecording(Ticket),
     DiscardRecording,
@@ -77,7 +87,10 @@ pub enum Effect {
     ResumeMedia,
     /// Report `Transcribed`.
     Transcribe(Ticket, Vec<u8>),
-    CancelTranscription,
+    /// Report `Polished`.
+    Polish(Ticket, String),
+    /// Forget the running `Transcribe` or `Polish`.
+    CancelRequest,
     /// Report `Pasted`.
     Paste {
         ticket: Ticket,
@@ -105,6 +118,10 @@ pub struct Voice {
     /// The recording `phase` is about.
     current: Ticket,
     delivers_here: bool,
+    /// What `Polishing` is about.
+    spoken: String,
+    /// What the user said before this recording and has not got yet.
+    carried: String,
 }
 
 impl Voice {
@@ -157,33 +174,46 @@ impl Voice {
                     && matches!(self.phase, Phase::Recording | Phase::Transcribing) =>
             {
                 let mut effects = self.resume_media();
-                effects.push(self.fail(message));
+                match self.finish_carried() {
+                    Some(carried) => effects.extend(carried),
+                    None => effects.push(self.fail(message)),
+                }
                 effects
             }
             Input::Recorded(ticket, wav) if self.awaits(ticket) => match wav {
                 Some(wav) => vec![Effect::Transcribe(ticket, wav)],
                 None => {
                     self.phase = Phase::Idle;
-                    vec![]
+                    self.finish_carried().unwrap_or_default()
                 }
             },
-            Input::Transcribed(ticket, result) if self.awaits(ticket) => {
-                let text = match result {
-                    Ok(text) => text,
-                    Err(message) => return vec![self.fail(message)],
-                };
-                self.phase = Phase::Idle;
-                if self.delivers_here {
-                    return vec![Effect::Deliver(text)];
+            Input::Transcribed(ticket, result) if self.awaits(ticket) => match result {
+                Ok(text) => {
+                    let text = join(std::mem::take(&mut self.carried), &text);
+                    self.finish(text)
                 }
-                let restore_clipboard = self.config.restore_clipboard;
-                vec![Effect::Paste {
-                    ticket,
-                    text,
-                    restore_clipboard,
-                }]
+                Err(message) => match self.finish_carried() {
+                    Some(effects) => effects,
+                    None => vec![self.fail(message)],
+                },
+            },
+            Input::Polished(ticket, result)
+                if ticket == self.current && self.phase == Phase::Polishing =>
+            {
+                let spoken = std::mem::take(&mut self.spoken);
+                self.phase = Phase::Idle;
+                match result {
+                    Ok(text) => vec![self.paste(text)],
+                    Err(message) => vec![
+                        self.paste(spoken),
+                        self.fail(format!("未润色，已输入原文：{message}")),
+                    ],
+                }
             }
-            Input::Pasted(ticket, false) if ticket == self.current && self.phase == Phase::Idle => {
+            Input::Pasted(ticket, false)
+                if ticket == self.current
+                    && matches!(self.phase, Phase::Idle | Phase::Failed(_)) =>
+            {
                 self.phase = Phase::Copied;
                 vec![Effect::StartMessageTimer(ticket, MESSAGE_TIME)]
             }
@@ -215,6 +245,7 @@ impl Voice {
             | Input::RecordingFailed(..)
             | Input::Recorded(..)
             | Input::Transcribed(..)
+            | Input::Polished(..)
             | Input::Pasted(..) => vec![],
         }
     }
@@ -244,13 +275,22 @@ impl Voice {
             Microphone::NotAsked => return vec![Effect::AskForMicrophone],
             Microphone::Denied => return self.refuse_microphone(),
         }
-        let mut effects = self.drop_transcription();
+        if self.phase == Phase::Polishing {
+            self.carried = std::mem::take(&mut self.spoken);
+        }
+        let mut effects = self.drop_request();
         self.begin(Phase::Recording);
         if self.config.pause_media_during_recording {
             // Whether anything plays is found out when pausing it.
             effects.extend(self.media.pause(|| true).map(Effect::PauseMedia));
         }
         effects.push(Effect::StartRecording(self.current));
+        if self.config.read_screen {
+            effects.push(Effect::ReadScreen);
+        }
+        if self.config.polish != Polish::Off && !self.delivers_here {
+            effects.push(Effect::PreparePolish);
+        }
         effects
     }
 
@@ -271,23 +311,54 @@ impl Voice {
         self.phase = Phase::Idle;
         let mut effects = vec![Effect::DiscardRecording];
         effects.extend(self.resume_media());
+        effects.extend(self.finish_carried().unwrap_or_default());
         effects
+    }
+
+    /// The words are known: polishes them or hands them over.
+    fn finish(&mut self, text: String) -> Vec<Effect> {
+        if self.delivers_here {
+            self.phase = Phase::Idle;
+            return vec![Effect::Deliver(text)];
+        }
+        if !polish::is_worth(&text, self.config.polish) {
+            self.phase = Phase::Idle;
+            return vec![self.paste(text)];
+        }
+        self.phase = Phase::Polishing;
+        self.spoken.clone_from(&text);
+        vec![Effect::Polish(self.current, text)]
+    }
+
+    /// The recording gave no words, but there are some from before it.
+    fn finish_carried(&mut self) -> Option<Vec<Effect>> {
+        let carried = std::mem::take(&mut self.carried);
+        (!carried.is_empty()).then(|| self.finish(carried))
+    }
+
+    fn paste(&self, text: String) -> Effect {
+        Effect::Paste {
+            ticket: self.current,
+            text,
+            restore_clipboard: self.config.restore_clipboard,
+        }
     }
 
     fn stop(&mut self) -> Vec<Effect> {
+        self.carried.clear();
         let action = self.hold.reset();
         let mut effects = self.act(action);
-        effects.extend(self.drop_transcription());
+        effects.extend(self.drop_request());
         self.phase = Phase::Idle;
         effects
     }
 
-    fn drop_transcription(&mut self) -> Vec<Effect> {
-        if self.phase != Phase::Transcribing {
+    fn drop_request(&mut self) -> Vec<Effect> {
+        if !matches!(self.phase, Phase::Transcribing | Phase::Polishing) {
             return vec![];
         }
         self.phase = Phase::Idle;
-        vec![Effect::CancelTranscription]
+        vec![Effect::CancelRequest]
     }
 
     fn resume_media(&mut self) -> Vec<Effect> {
@@ -299,7 +370,7 @@ impl Voice {
     }
 
     fn refuse_microphone(&mut self) -> Vec<Effect> {
-        let mut effects = self.drop_transcription();
+        let mut effects = self.drop_request();
         self.begin(Phase::Idle);
         effects.push(self.fail(
             "未获得麦克风权限，请在「系统设置 → 隐私与安全性 → 麦克风」中允许 PromptPal".to_owned(),
@@ -326,4 +397,13 @@ impl Voice {
         self.tickets += 1;
         Ticket(self.tickets)
     }
+}
+
+/// Two texts spoken one after the other.
+fn join(mut first: String, second: &str) -> String {
+    // Chinese has no spaces between sentences.
+    if first.ends_with(|c: char| c.is_ascii()) {
+        first.push(' ');
+    }
+    first + second
 }

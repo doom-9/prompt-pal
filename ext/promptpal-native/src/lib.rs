@@ -12,9 +12,10 @@ mod voice;
 
 pub use chat::{ChatHeader, ChatMessage, ChatRequest, ChatState};
 pub use data::{
-    PromptItem, PromptsState, QuickAskSettings, SettingsState, ShortcutAction, VoiceSettings,
+    PolishStyle, PromptItem, PromptsState, QuickAskSettings, SettingsState, ShortcutAction,
+    VoiceSettings,
 };
-pub use voice::{Delivered, VoiceLevel, VoicePermissions, VoicePhase, VoiceState};
+pub use voice::{Delivered, VoiceLevel, VoicePermissions, VoicePhase, VoiceState, VoiceTimes};
 
 #[native_module("promptpal-native")]
 fn native(registry: &mut Registry) {
@@ -170,6 +171,11 @@ impl Voice {
         global::<VoiceLevel>()
     }
 
+    /// How long the models took for the last text.
+    pub fn times(_cx: &mut ModuleCx) -> Signal<VoiceTimes> {
+        global::<VoiceTimes>()
+    }
+
     /// The last text spoken for the app's own window.
     pub fn delivered(_cx: &mut ModuleCx) -> Signal<Delivered> {
         global::<Delivered>()
@@ -205,6 +211,11 @@ impl Voice {
     /// Asks for pasting into other apps and opens its page in System Settings.
     pub fn request_pasting(cx: &mut ModuleCx) {
         drop(cx.run_on_main_thread(platform::request_pasting));
+    }
+
+    /// Asks for Screen Recording and opens its page in System Settings.
+    pub fn request_screen(cx: &mut ModuleCx) {
+        drop(cx.run_on_main_thread(platform::request_screen));
     }
 
     /// Asks for the microphone, or opens its page in System Settings once

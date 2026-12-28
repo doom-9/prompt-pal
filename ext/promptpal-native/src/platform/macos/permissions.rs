@@ -6,8 +6,8 @@ use objc2::runtime::Bool;
 use objc2_app_kit::NSWorkspace;
 use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaTypeAudio};
 use objc2_core_graphics::{
-    CGPreflightListenEventAccess, CGPreflightPostEventAccess, CGRequestListenEventAccess,
-    CGRequestPostEventAccess,
+    CGPreflightListenEventAccess, CGPreflightPostEventAccess, CGPreflightScreenCaptureAccess,
+    CGRequestListenEventAccess, CGRequestPostEventAccess, CGRequestScreenCaptureAccess,
 };
 use objc2_foundation::{NSString, NSURL};
 use promptpal_core::voice::Microphone;
@@ -32,6 +32,16 @@ pub fn pasting_allowed() -> bool {
 pub fn request_pasting() {
     if !CGRequestPostEventAccess() {
         open_privacy_page("Privacy_Accessibility");
+    }
+}
+
+pub fn screen_allowed() -> bool {
+    CGPreflightScreenCaptureAccess()
+}
+
+pub fn request_screen() {
+    if !CGRequestScreenCaptureAccess() {
+        open_privacy_page("Privacy_ScreenCapture");
     }
 }
 

@@ -1,17 +1,18 @@
 import { keymap, Scroll, signal, Text, View } from "nsh";
-import { Input, Select, ShortcutInput, Slider } from "nsh/base";
+import { Input, ShortcutInput, Slider } from "nsh/base";
 import { Application } from "nsh/desktop";
 import { Prompts, type QuickAskSettings, Settings, type ShortcutAction, Voice, type VoiceSettings } from "promptpal-native";
 import { changeShortcut } from "../../shortcuts";
 import { accent } from "../../ui/accent";
 import { GREEN, ORANGE, RED } from "../../ui/colors";
 import { Icon } from "../../ui/Icon";
-import { Group, PushButton, Row, TextRow, ToggleRow } from "./form";
+import { Group, PushButton, Row, SelectRow, TextRow, ToggleRow } from "./form";
 import { page } from "./navigation";
 import { PAGES } from "./Sidebar";
 
 const settings = await Settings.state();
 const permissions = await Voice.permissions();
+const times = await Voice.times();
 
 const LOCAL_KEY = "留空则读取本机 oMLX 的设置";
 /** `Select` has no empty value: this one lets the model find out. */
@@ -22,6 +23,11 @@ const LANGUAGES = [
   { value: "en", title: "英文" },
   { value: "yue", title: "粤语" },
   { value: "ja", title: "日文" },
+];
+const POLISH: { value: VoiceSettings["polish"]; title: string }[] = [
+  { value: "off", title: "关闭" },
+  { value: "light", title: "去口语" },
+  { value: "formal", title: "正式" },
 ];
 
 const setQuickAsk = (change: Partial<QuickAskSettings>) => Settings.setQuickAsk({ ...settings().quickAsk, ...change });
@@ -145,9 +151,15 @@ function Permission(props: {
   );
 }
 
+function lastTimes() {
+  const { transcribing, polishing } = times();
+  if (transcribing === 0) return "还没有记录";
+  const heard = `识别 ${transcribing.toFixed(1)} 秒`;
+  return polishing === 0 ? `${heard}，未润色` : `${heard}，润色 ${polishing.toFixed(1)} 秒`;
+}
+
 function VoiceInput() {
   const value = () => settings().voice;
-  const language = () => value().language || ANY_LANGUAGE;
   Voice.refreshPermissions();
   return (
     <>
@@ -205,27 +217,72 @@ function VoiceInput() {
           masked
         />
         <TextRow testID="voice-model" label="识别模型" value={value().model} onChange={(model) => setVoice({ model })} />
-        <Row label="识别语言">
-          <Select
-            testID="voice-language"
-            accessibilityLabel="识别语言"
-            items={LANGUAGES}
-            value={language()}
-            onChange={(event) =>
-              event.value && setVoice({ language: event.value === ANY_LANGUAGE ? "" : event.value })
-            }
-            trigger={
-              <View class="flex-row items-center gap-1.5 rounded-lg bg-foreground/5 px-3 py-1">
-                <Text class="text-sm text-foreground">
-                  {LANGUAGES.find((item) => item.value === language())?.title ?? value().language}
-                </Text>
-                <Icon name="chevron" size={11} />
-              </View>
-            }
-            popupClass="min-w-32 rounded-xl border border-border bg-popover p-1 shadow-lg"
-            itemClass="rounded-lg px-3 py-1.5 text-sm text-popover-foreground focus:bg-foreground/10 selected:font-semibold"
-          />
+        <SelectRow
+          testID="voice-language"
+          label="识别语言"
+          items={LANGUAGES}
+          value={value().language || ANY_LANGUAGE}
+          onChange={(language) => setVoice({ language: language === ANY_LANGUAGE ? "" : language })}
+        />
+      </Group>
+      <Group
+        title="润色"
+        note="识别后用“速问”的服务整理文字，会多等一会儿。没有语气词的短句直接输入，失败时输入原文。对速问说的话不润色。"
+      >
+        <SelectRow
+          testID="voice-polish"
+          label="润色方式"
+          items={POLISH}
+          value={value().polish}
+          onChange={(polish) => setVoice({ polish: polish as VoiceSettings["polish"] })}
+          isFirst
+        />
+        <TextRow
+          testID="voice-polish-model"
+          label="润色模型"
+          value={value().polishModel}
+          onChange={(polishModel) => setVoice({ polishModel })}
+          placeholder="留空则用速问的模型"
+        />
+        <Row label="上次用时">
+          <Text class="text-xs text-muted-foreground">{lastTimes()}</Text>
         </Row>
+      </Group>
+      <Group title="常用词" note="每行一个，比如人名、产品名和术语。识别和润色时都会参考。">
+        <Input
+          testID="voice-vocabulary"
+          accessibilityLabel="常用词"
+          multiline
+          value={value().vocabulary}
+          onChange={({ value: vocabulary }) => setVoice({ vocabulary })}
+          autoCapitalize="none"
+          autoCorrect={false}
+          class="my-3 h-24 text-sm leading-6 text-foreground"
+        />
+      </Group>
+      <Group
+        title="当前窗口"
+        note="开始录音时，识别一次眼前窗口里的文字，帮助听对其中的词。截图不保存，文字只交给这台电脑上的模型。密码管理器的窗口不会读取。"
+      >
+        <ToggleRow
+          testID="voice-screen"
+          label="参考当前窗口的文字"
+          checked={value().readScreen}
+          onChange={(readScreen) => {
+            setVoice({ readScreen });
+            if (readScreen && !permissions().screen) Voice.requestScreen();
+          }}
+          isFirst
+        />
+        {value().readScreen && (
+          <Permission
+            label="屏幕录制"
+            isAllowed={permissions().screen}
+            problem="未授权，读不到窗口"
+            action="去授权"
+            onPress={() => Voice.requestScreen()}
+          />
+        )}
       </Group>
       <Group title="录音" note="延迟太短时，按 ⌥ 组合键容易误触发录音。">
         <Row label="长按触发延迟" isFirst>

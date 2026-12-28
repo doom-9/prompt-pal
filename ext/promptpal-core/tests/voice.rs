@@ -121,12 +121,18 @@ fn wav_has_a_correct_header() {
 
 #[test]
 fn multipart_holds_every_field() {
-    let body = |language| {
-        let body =
-            transcription::multipart("TEST", b"WAVBYTES", "sample.wav", "Qwen3-ASR", language);
+    let body = |language, prompt| {
+        let body = transcription::multipart(
+            "TEST",
+            b"WAVBYTES",
+            "sample.wav",
+            "Qwen3-ASR",
+            language,
+            prompt,
+        );
         String::from_utf8(body).unwrap()
     };
-    let text = body("zh");
+    let text = body("zh", "PromptPal, oMLX");
     assert!(text.contains("name=\"model\"\r\n\r\nQwen3-ASR\r\n"));
     assert!(text.contains("name=\"response_format\"\r\n\r\njson\r\n"));
     assert!(text.contains("name=\"language\"\r\n\r\nzh\r\n"));
@@ -134,7 +140,9 @@ fn multipart_holds_every_field() {
         text.contains("filename=\"sample.wav\"\r\nContent-Type: audio/wav\r\n\r\nWAVBYTES\r\n")
     );
     assert!(text.ends_with("--TEST--\r\n"));
-    assert!(!body("").contains("language"));
+    assert!(text.contains("name=\"prompt\"\r\n\r\nPromptPal, oMLX\r\n"));
+    let text = body("", "");
+    assert!(!text.contains("language") && !text.contains("prompt"));
 }
 
 #[test]
@@ -142,9 +150,11 @@ fn transcription_request_and_reply() {
     let missing = std::path::Path::new("/nonexistent");
     let config = VoiceConfig {
         api_key: " key ".into(),
+        vocabulary: "PromptPal\n千问".into(),
         ..VoiceConfig::default()
     };
-    let request = transcription::build_request(b"WAV", &config, missing).unwrap();
+    let request = transcription::build_request(b"WAV", &config, &[], missing).unwrap();
+    assert!(String::from_utf8_lossy(&request.body).contains("PromptPal, 千问"));
     assert_eq!(
         request.url.as_str(),
         "http://127.0.0.1:8000/v1/audio/transcriptions"

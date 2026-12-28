@@ -12,6 +12,7 @@ import type {
   VoicePermissions,
   VoiceSettings,
   VoiceState,
+  VoiceTimes,
 } from "../../.nsh/types/promptpal-native";
 
 const item = (id: string, title: string, content: string, pinned = false): PromptItem => ({
@@ -45,6 +46,10 @@ export const settingsState = signal<SettingsState>({
     holdDelayMs: 250,
     restoreClipboard: true,
     pauseMedia: true,
+    polish: "light",
+    polishModel: "",
+    vocabulary: "",
+    readScreen: false,
   },
   error: "",
 });
@@ -91,7 +96,8 @@ export const Settings = {
   setVoice: (voice: VoiceSettings) => settingsState.set({ ...settingsState(), voice }),
 };
 
-const permissions = signal<VoicePermissions>({ listening: true, active: true, pasting: false, microphone: "notAsked" });
+const permissions = signal<VoicePermissions>({ listening: true, active: true, pasting: false, screen: false, microphone: "notAsked" });
+export const times = signal<VoiceTimes>({ transcribing: 0, polishing: 0 });
 const level = signal({ level: 0 });
 export const delivered = signal({ count: 0, text: "" });
 export const deliversHere = signal(false);
@@ -101,6 +107,7 @@ export const Voice = {
   stop() {},
   state: async () => voiceState,
   level: async () => level,
+  times: async () => times,
   delivered: async () => delivered,
   permissions: async () => permissions,
   deliverHere: (here: boolean) => deliversHere.set(here),
@@ -108,6 +115,7 @@ export const Voice = {
   refreshPermissions() {},
   requestListening() {},
   requestPasting() {},
+  requestScreen: () => permissions.set({ ...permissions(), screen: true }),
   requestMicrophone() {},
 };
 

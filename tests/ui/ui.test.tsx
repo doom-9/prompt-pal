@@ -1,5 +1,5 @@
 import { type App, describe, expect, open, type OpenOptions, test } from "nsh/test";
-import { clip, island } from "./src/ui/island";
+import { clip, countLines, island, MAX_LINES } from "./src/ui/island";
 import { topCenter } from "./src/ui/screen";
 
 type Network = Exclude<OpenOptions["network"], "live" | undefined>;
@@ -32,9 +32,10 @@ describe("voice", () => {
     const closes = () => app.waitUntil(() => !app.windowIds().includes("voice-hud"), { timeout: 1000 });
     expect(app.windowIds()).not.toContain("voice-hud");
     await app.press("id:recording");
-    await appears(app, "label:正在录音");
+    await appears(app, "text:正在录音");
     for (const [step, words] of [
-      ["transcribing", "识别中"],
+      ["transcribing", "正在识别…"],
+      ["polishing", "正在润色…"],
       ["copied", "已复制，按 ⌘V 粘贴"],
       ["failed", "连接失败"],
     ]) {
@@ -62,10 +63,15 @@ describe("voice", () => {
     expect(notched).toEqual({ x: 1756, y: 0, notch: { width: 200, height: 38 } });
     expect(topCenter({ bounds, visibleBounds, cutouts: [] })).toEqual({ x: 1756, y: 38, notch: null });
 
-    expect(clip(island(notched, "closed"))).toBe("inset(0px 142px 104px 142px round 0px 0px 10px 10px)");
-    expect(clip(island(notched, "compact"))).toBe("inset(0px 86px 102px 86px round 0px 0px 12px 12px)");
-    expect(clip(island(notched, "message"))).toBe("inset(0px 50px 54px 50px round 0px 0px 24px 24px)");
-    expect(clip(island({ notch: null }, "compact"))).toBe("inset(8px 174px 96px 174px round 18px 18px 18px 18px)");
+    // As wide as the notch, whatever it says.
+    expect(clip(island(notched, 0))).toBe("inset(0px 52px 114px 52px round 0px 0px 10px 10px)");
+    expect(clip(island(notched, 1))).toBe("inset(0px 50px 78px 50px round 0px 0px 17px 17px)");
+    expect(clip(island(notched, MAX_LINES))).toBe("inset(0px 50px 27px 50px round 0px 0px 17px 17px)");
+    expect(clip(island({ notch: null }, 1))).toBe("inset(8px 50px 108px 50px round 17px 17px 17px 17px)");
+
+    expect(countLines("连接失败", 12, 146)).toBe(1);
+    expect(countLines("未润色，已输入原文：等待模型超时", 12, 146)).toBe(2);
+    expect(countLines("无".repeat(200), 12, 146)).toBe(MAX_LINES);
   });
 });
 
@@ -377,12 +383,42 @@ describe("management", () => {
     await app.press("id:page-voice");
     await app.press("id:voice-enabled");
     await app.press("id:voice-pause");
+    await app.type("id:voice-polish-model", "small");
+    await app.type("id:voice-vocabulary", "PromptPal\noMLX");
+    await app.press("id:voice-polish");
+    await app.press("text:正式");
     const now = await report(app);
     expect(now).toContain('"model":"qwen-large"');
     expect(now).toContain('"systemPrompt":"简洁"');
     expect(now).toContain('"enabled":false');
     expect(now).toContain('"pauseMedia":false');
+    expect(now).toContain('"polish":"formal","polishModel":"small","vocabulary":"PromptPal\\noMLX"');
     expect(now).toContain("launches true");
+  });
+
+  test("reading the window in front is off until the user allows it", async () => {
+    const app = await openManagement();
+    await app.press("id:open-settings");
+    await app.press("id:page-voice");
+    expect(screen(app)).not.toContain("屏幕录制");
+    expect(await report(app)).toContain('"readScreen":false');
+    const allowed = () => screen(app).split("已授权").length;
+    const before = allowed();
+    await app.press("id:voice-screen");
+    expect(screen(app)).toContain("屏幕录制");
+    expect(allowed()).toBe(before + 1);
+    expect(await report(app)).toContain('"readScreen":true');
+  });
+
+  test("tells how long the last text took", async () => {
+    const app = await openManagement();
+    await app.press("id:open-settings");
+    await app.press("id:page-voice");
+    expect(screen(app)).toContain("还没有记录");
+    await app.press("id:take time");
+    expect(screen(app)).toContain("识别 0.6 秒，未润色");
+    await app.press("id:take time");
+    expect(screen(app)).toContain("识别 0.6 秒，润色 1.8 秒");
   });
 
   test("a shortcut goes back to its default", async () => {

@@ -1,14 +1,25 @@
 import { computed, createMotion, effect, reduceMotion, signal, Text, untracked, View } from "nsh";
 import { Window } from "nsh/desktop";
-import { Voice } from "promptpal-native";
+import { Voice, type VoicePhase } from "promptpal-native";
 import { GREEN, ORANGE, RED } from "../ui/colors";
 import { Spinner } from "../ui/controls";
 import { Icon } from "../ui/Icon";
-import { clip, type Extent, island, STAGE, WING } from "../ui/island";
+import { clip, countLines, island, STAGE } from "../ui/island";
 import { activeTopCenter, type TopCenter } from "../ui/screen";
 import { VoiceBars } from "../ui/VoiceBars";
 
 const WHITE = "#ffffff";
+const FONT_SIZE = 12;
+const PADDING = 16;
+/** An icon and the gap beside it. */
+const ICON_ROOM = 22;
+const WORDS = {
+  idle: "",
+  recording: "正在录音",
+  transcribing: "正在识别…",
+  polishing: "正在润色…",
+  copied: "已复制，按 ⌘V 粘贴",
+};
 /** Swings a little past its size as it opens, and does not as it closes. */
 const OPENING = "spring(380, 29)";
 const CLOSING = "spring(420, 41)";
@@ -42,40 +53,59 @@ effect(() => {
   }
 });
 
-const content = computed<Extent>(() => (["recording", "transcribing"].includes(shown().phase) ? "compact" : "message"));
-const shape = computed(() => island(place(), expanded() ? content() : "closed"));
-/** Where the content is laid out: it does not move while the island does. */
-const frame = computed(() => island(place(), content()));
+/** What the island says beside its icon. */
+const words = computed(() => {
+  const { phase, message } = shown();
+  return phase === "failed" ? message : WORDS[phase];
+});
+/** The island as it is open: the content does not move while it swings. */
+const frame = computed(() => {
+  const width = island(place(), 1).width - 2 * PADDING - ICON_ROOM;
+  return island(place(), countLines(words(), FONT_SIZE, width));
+});
+const shape = computed(() => (expanded() ? frame() : island(place(), 0)));
 
 /** Not a component: those run once, and this follows `shown`. */
 function message() {
-  const { phase, message } = shown();
+  const { phase } = shown();
   const { width, height, top, header } = frame();
   const { style } = createMotion({
     enter: { keyframes: { opacity: [0, 1], scale: [0.85, 1] }, duration: 220, delay: 60, easing: "easeOut" },
   });
-  const box = { position: "absolute", left: (STAGE.width - width) / 2, width, ...style } as const;
-  if (content() === "compact") {
-    const wing = { width: WING, alignItems: "center", justifyContent: "center" } as const;
-    const recording = phase === "recording";
-    return (
-      <View class="flex-row justify-between" style={{ ...box, top, height }} accessibilityLabel={recording ? "正在录音" : "正在识别语音"}>
-        <View style={wing}>{recording ? <RecordingDot /> : <Spinner size={14} color={WHITE} />}</View>
-        <View style={wing}>
-          {recording ? <VoiceBars /> : <Text style={{ color: WHITE, fontSize: 11, fontWeight: "500" }}>识别中</Text>}
-        </View>
-      </View>
-    );
-  }
-  const copied = phase === "copied";
+  const isRecording = phase === "recording";
   return (
-    <View class="flex-row items-center justify-center gap-2.5 px-6" style={{ ...box, top: top + header, height: height - header }}>
-      <Icon name={copied ? "check" : "warning"} size={15} color={copied ? GREEN : ORANGE} />
-      <Text class="line-clamp-2 text-sm font-medium" style={{ color: WHITE, flexShrink: 1 }}>
-        {copied ? "已复制，按 ⌘V 粘贴" : message}
+    <View
+      class={`flex-row items-center gap-2 ${isRecording ? "justify-between" : "justify-center"}`}
+      style={{
+        position: "absolute",
+        left: (STAGE.width - width) / 2,
+        top: top + header,
+        width,
+        height: height - header,
+        paddingHorizontal: PADDING,
+        ...style,
+      }}
+    >
+      {icon(phase)}
+      <Text class="line-clamp-4" style={{ color: WHITE, fontSize: FONT_SIZE, lineHeight: 17, fontWeight: "500", flexShrink: 1 }}>
+        {words()}
       </Text>
+      {isRecording && <VoiceBars />}
     </View>
   );
+}
+
+function icon(phase: VoicePhase) {
+  switch (phase) {
+    case "recording":
+      return <RecordingDot />;
+    case "copied":
+      return <Icon name="check" size={14} color={GREEN} />;
+    case "failed":
+      return <Icon name="warning" size={14} color={ORANGE} />;
+    default:
+      return <Spinner size={13} color={WHITE} />;
+  }
 }
 
 function RecordingDot() {
@@ -95,7 +125,7 @@ function RecordingDot() {
   );
 }
 
-/** What voice input does, in an island that grows out of the notch. */
+/** What voice input does, in an island that grows down from the notch. */
 export function VoiceHud() {
   return (
     <Window

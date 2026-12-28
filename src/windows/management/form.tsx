@@ -1,6 +1,7 @@
 import { Text, View, type JSX } from "nsh";
-import { Button, Input, Switch } from "nsh/base";
+import { Button, Input, Select, Switch } from "nsh/base";
 import { accent } from "../../ui/accent";
+import { Icon } from "../../ui/Icon";
 
 /** Settings that belong together, on a card. */
 export function Group(props: { title?: string; note?: string; children: JSX.Element }) {
@@ -72,6 +73,37 @@ export function TextRow(props: {
         autoCapitalize="none"
         autoCorrect={false}
         class="flex-1 text-right text-sm text-muted-foreground focus:text-foreground"
+      />
+    </Row>
+  );
+}
+
+export function SelectRow(props: {
+  label: string;
+  items: { value: string; title: string }[];
+  value: string;
+  onChange: (value: string) => void;
+  testID?: string;
+  isFirst?: boolean;
+}) {
+  return (
+    <Row label={props.label} isFirst={props.isFirst}>
+      <Select
+        testID={props.testID}
+        accessibilityLabel={props.label}
+        items={props.items}
+        value={props.value}
+        onChange={({ value }) => value && props.onChange(value)}
+        trigger={
+          <View class="flex-row items-center gap-1.5 rounded-lg bg-foreground/5 px-3 py-1">
+            <Text class="text-sm text-foreground">
+              {props.items.find(({ value }) => value === props.value)?.title ?? props.value}
+            </Text>
+            <Icon name="chevron" size={11} />
+          </View>
+        }
+        popupClass="min-w-32 rounded-xl border border-border bg-popover p-1 shadow-lg"
+        itemClass="rounded-lg px-3 py-1.5 text-sm text-popover-foreground focus:bg-foreground/10 selected:font-semibold"
       />
     </Row>
   );

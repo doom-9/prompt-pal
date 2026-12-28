@@ -2,6 +2,7 @@ mod clipboard;
 mod keys;
 mod media;
 mod permissions;
+mod screen;
 
 use std::path::Path;
 
@@ -18,8 +19,9 @@ pub use keys::listen_for_keys;
 pub use media::{pause_media, resume_media};
 pub use permissions::{
     ask_for_microphone, listening_allowed, microphone, pasting_allowed, request_listening,
-    request_microphone, request_pasting,
+    request_microphone, request_pasting, request_screen, screen_allowed,
 };
+pub use screen::read_screen;
 
 /// The released app, which was the Swift app before.
 const RELEASED_APP: &str = "com.promptpal.app";

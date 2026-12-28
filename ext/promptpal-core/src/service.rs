@@ -134,7 +134,12 @@ pub(crate) fn authorization(
     Some(("Authorization", format!("Bearer {key}")))
 }
 
-fn is_this_machine(url: &Url) -> bool {
+/// Whether the configured server runs on this machine.
+pub fn is_local(base_url: &str) -> bool {
+    Url::parse(base_url.trim()).is_ok_and(|url| is_this_machine(&url))
+}
+
+pub(crate) fn is_this_machine(url: &Url) -> bool {
     match url.host() {
         Some(Host::Domain(name)) => name.eq_ignore_ascii_case("localhost"),
         Some(Host::Ipv4(ip)) => ip == std::net::Ipv4Addr::LOCALHOST,

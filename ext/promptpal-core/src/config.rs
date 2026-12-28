@@ -65,6 +65,26 @@ pub struct VoiceConfig {
     pub hold_delay_ms: u32,
     pub restore_clipboard: bool,
     pub pause_media_during_recording: bool,
+    pub polish: Polish,
+    /// On Quick Ask's server. Empty: Quick Ask's model.
+    pub polish_model: String,
+    /// Names and terms the models should know, as the user wrote them:
+    /// `polish::words` reads them.
+    pub vocabulary: String,
+    /// The models get the text of the window in front as a hint.
+    pub read_screen: bool,
+}
+
+/// What happens to a text between hearing and pasting it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Polish {
+    Off,
+    /// Drops filler words and repetitions.
+    #[default]
+    Light,
+    /// Makes it formal as well.
+    Formal,
 }
 
 impl Default for VoiceConfig {
@@ -78,6 +98,10 @@ impl Default for VoiceConfig {
             hold_delay_ms: 250,
             restore_clipboard: true,
             pause_media_during_recording: true,
+            polish: Polish::default(),
+            polish_model: String::new(),
+            vocabulary: String::new(),
+            read_screen: false,
         }
     }
 }
@@ -153,6 +177,10 @@ impl std::fmt::Debug for VoiceConfig {
                 "pause_media_during_recording",
                 &self.pause_media_during_recording,
             )
+            .field("polish", &self.polish)
+            .field("polish_model", &self.polish_model)
+            .field("vocabulary", &self.vocabulary)
+            .field("read_screen", &self.read_screen)
             .finish()
     }
 }
@@ -323,6 +351,7 @@ impl LegacyVoice {
             pause_media_during_recording: self
                 .pause_media_during_recording
                 .unwrap_or(defaults.pause_media_during_recording),
+            ..defaults
         }
     }
 }

@@ -46,6 +46,14 @@ pub fn pause_media(reply: impl Fn(bool) + Send + 'static) {
 
 pub fn resume_media() {}
 
+pub fn screen_allowed() -> bool {
+    false
+}
+
+pub fn request_screen() {}
+
+pub fn read_screen(_reply: impl Fn(Vec<String>) + Send + Sync + 'static) {}
+
 pub fn legacy_settings() -> LegacySettings {
     LegacySettings::default()
 }

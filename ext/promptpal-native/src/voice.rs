@@ -1,21 +1,31 @@
 //! Runs `promptpal_core::voice`: feeds it what happens and does what it
 //! says. All of it runs on the engine thread, but for what may block.
 
-use std::time::Duration;
+use std::future::{Future, poll_fn};
+use std::pin::pin;
+use std::task::Poll;
+use std::time::{Duration, Instant};
 
 use nsh_core::element::{Spawned, blocking};
 use nsh_core::platform::HttpRequest;
 use nsh_core::prelude::*;
-use promptpal_core::config::VoiceConfig;
-use promptpal_core::service::{Failure, Service};
+use promptpal_core::config::{Config, VoiceConfig};
+use promptpal_core::polish;
+use promptpal_core::service::{Failure, Request, Service, is_local};
 use promptpal_core::transcription;
 use promptpal_core::voice::{Effect, Input, Microphone, Phase, Ticket, Voice};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::watch;
 
 use crate::recorder::Recorder;
 use crate::{data, platform};
 
 const TRANSCRIPTION_TIMEOUT: Duration = Duration::from_secs(60);
+/// How long the model that polishes waits for the lines on the screen, from
+/// the start of the recording.
+const SCREEN_TIME: Duration = Duration::from_secs(2);
+/// How long speech recognition waits for them, once a short recording ended.
+const SCREEN_EXTRA_TIME: Duration = Duration::from_millis(300);
 const PERMISSION_POLL: Duration = Duration::from_secs(2);
 const METER_PERIOD: Duration = Duration::from_millis(50);
 /// The app in front reads the clipboard some time after ⌘V.
@@ -40,8 +50,10 @@ pub enum VoicePhase {
     Idle,
     /// The microphone is on.
     Recording,
-    /// The model works.
+    /// The model listens.
     Transcribing,
+    /// Another model polishes the text.
+    Polishing,
     /// The text is on the clipboard: pasting is not allowed.
     Copied,
     /// See the message.
@@ -53,6 +65,15 @@ pub enum VoicePhase {
 pub struct VoiceLevel {
     /// From 0 to 1.
     pub level: f64,
+}
+
+/// How long the models took for the last text, in seconds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, JsObject)]
+pub struct VoiceTimes {
+    /// Hearing the words; 0 before the first text.
+    pub transcribing: f64,
+    /// Polishing them; 0 when they were not.
+    pub polishing: f64,
 }
 
 /// A text spoken for the app's own window.
@@ -73,6 +94,8 @@ pub struct VoicePermissions {
     pub active: bool,
     /// Pasting into other apps is granted.
     pub pasting: bool,
+    /// Reading the screen is granted.
+    pub screen: bool,
     /// The microphone: `notAsked`, `allowed` or `denied`.
     pub microphone: MicrophoneAccess,
 }
@@ -139,6 +162,7 @@ pub fn refresh_permissions() {
         listening: platform::listening_allowed(),
         active: current.active,
         pasting: platform::pasting_allowed(),
+        screen: platform::screen_allowed(),
         microphone: match platform::microphone() {
             Microphone::NotAsked => MicrophoneAccess::NotAsked,
             Microphone::Allowed => MicrophoneAccess::Allowed,
@@ -172,7 +196,9 @@ async fn run(inputs: UnboundedSender<Input>, mut received: UnboundedReceiver<Inp
         voice: Voice::new(data::config().voice),
         recorder: Recorder::new(inputs.clone()),
         inputs,
-        transcription: None,
+        request: None,
+        screen: None,
+        prepared: None,
         meter: None,
     };
     while let Some(input) = received.recv().await {
@@ -184,7 +210,12 @@ struct Controller {
     voice: Voice,
     recorder: Recorder,
     inputs: UnboundedSender<Input>,
-    transcription: Option<Spawned<()>>,
+    /// What is asked of a model.
+    request: Option<Spawned<()>>,
+    /// The lines on the screen when recording started, once they are read.
+    screen: Option<watch::Receiver<Vec<String>>>,
+    /// The lines the model that polishes has read, once it is ready.
+    prepared: Option<watch::Receiver<Vec<String>>>,
     meter: Option<Spawned<()>>,
 }
 
@@ -220,7 +251,13 @@ impl Controller {
                     let _ = inputs.send(Input::MicrophoneAnswered(answer));
                 });
             }
-            Effect::StartRecording(ticket) => self.recorder.start(ticket),
+            Effect::StartRecording(ticket) => {
+                self.screen = None;
+                self.prepared = None;
+                self.recorder.start(ticket);
+            }
+            Effect::ReadScreen => self.read_screen(),
+            Effect::PreparePolish => self.prepare_polish(),
             Effect::StopRecording(ticket) => self.recorder.stop(ticket),
             Effect::DiscardRecording => self.recorder.discard(),
             Effect::PauseMedia(id) => {
@@ -233,9 +270,10 @@ impl Controller {
             }
             Effect::ResumeMedia => drop(blocking(platform::resume_media)),
             Effect::Transcribe(ticket, wav) => self.transcribe(ticket, wav),
-            Effect::CancelTranscription => {
-                if let Some(transcription) = self.transcription.take() {
-                    transcription.cancel();
+            Effect::Polish(ticket, text) => self.polish(ticket, text),
+            Effect::CancelRequest => {
+                if let Some(request) = self.request.take() {
+                    request.cancel();
                 }
             }
             Effect::Paste {
@@ -269,6 +307,36 @@ impl Controller {
         });
     }
 
+    fn read_screen(&mut self) {
+        let config = data::config();
+        if !is_local(&config.voice.base_url) && !is_local(&config.quick_ask.base_url) {
+            return;
+        }
+        let (lines, screen) = watch::channel(Vec::new());
+        self.screen = Some(screen);
+        // `lines` is dropped when there is nothing to read.
+        drop(run_on_main_thread(move || {
+            platform::read_screen(move |read| {
+                let _ = lines.send(read);
+            });
+        }));
+    }
+
+    /// The model reads the rules and the screen while the user speaks, or
+    /// loads: later it has only the words left to read.
+    fn prepare_polish(&mut self) {
+        let config = data::config();
+        let screen = self.screen.clone();
+        let (ready, prepared) = watch::channel(Vec::new());
+        self.prepared = Some(prepared);
+        spawn(async move {
+            let screen = lines_on(screen, SCREEN_TIME).await;
+            // `Polish` reports what goes wrong.
+            let _ = ask_editor(None, &screen, &config).await;
+            let _ = ready.send(screen);
+        });
+    }
+
     fn transcribe(&mut self, ticket: Ticket, wav: Vec<u8>) {
         // Whichever comes first counts; `Voice` ignores the other.
         let timed_out = Failure::Unreachable("等待超时".to_owned());
@@ -279,9 +347,37 @@ impl Controller {
         );
         let config = self.voice.config().clone();
         let inputs = self.inputs.clone();
-        self.transcription = Some(spawn(async move {
-            let result = ask_model(&wav, &config).await;
+        let screen = self.screen.clone();
+        self.request = Some(spawn(async move {
+            let start = Instant::now();
+            let screen = lines_on(screen, SCREEN_EXTRA_TIME).await;
+            let result = ask_model(&wav, &screen, &config).await;
+            global::<VoiceTimes>().set(VoiceTimes {
+                transcribing: start.elapsed().as_secs_f64(),
+                polishing: 0.0,
+            });
             let _ = inputs.send(Input::Transcribed(ticket, result));
+        }));
+    }
+
+    fn polish(&mut self, ticket: Ticket, text: String) {
+        let config = data::config();
+        let inputs = self.inputs.clone();
+        let prepared = self.prepared.clone();
+        self.request = Some(spawn(async move {
+            let start = Instant::now();
+            let limit = polish::time_limit(&text);
+            // Asking before the model is ready would have it read all twice.
+            let result = within(limit, async {
+                let screen = lines_on(prepared, limit).await;
+                ask_editor(Some(&text), &screen, &config).await
+            });
+            let result = result.await;
+            global::<VoiceTimes>().update(|times| {
+                times.polishing = start.elapsed().as_secs_f64();
+            });
+            let result = result.unwrap_or_else(|| Err("等待模型超时".to_owned()));
+            let _ = inputs.send(Input::Polished(ticket, result));
         }));
     }
 
@@ -290,6 +386,7 @@ impl Controller {
             Phase::Idle => (VoicePhase::Idle, ""),
             Phase::Recording => (VoicePhase::Recording, ""),
             Phase::Transcribing => (VoicePhase::Transcribing, ""),
+            Phase::Polishing => (VoicePhase::Polishing, ""),
             Phase::Copied => (VoicePhase::Copied, ""),
             Phase::Failed(message) => (VoicePhase::Failed, message.as_str()),
         };
@@ -323,17 +420,57 @@ impl Controller {
     }
 }
 
-async fn ask_model(wav: &[u8], config: &VoiceConfig) -> Result<String, String> {
-    let request = transcription::build_request(wav, config, &data::omlx_settings())
+/// What `work` gives, unless it takes longer than `limit`.
+async fn within<T>(limit: Duration, work: impl Future<Output = T>) -> Option<T> {
+    let mut work = pin!(work);
+    let mut limit = pin!(timer(limit));
+    poll_fn(|cx| match work.as_mut().poll(cx) {
+        Poll::Ready(result) => Poll::Ready(Some(result)),
+        Poll::Pending => limit.as_mut().poll(cx).map(|_| None),
+    })
+    .await
+}
+
+/// What was read, or nothing when that takes longer than `limit`.
+async fn lines_on(screen: Option<watch::Receiver<Vec<String>>>, limit: Duration) -> Vec<String> {
+    let Some(mut screen) = screen else {
+        return vec![];
+    };
+    // An error means that nothing comes any more; it may have come before.
+    let _ = within(limit, screen.changed()).await;
+    screen.borrow().clone()
+}
+
+async fn ask_model(wav: &[u8], screen: &[String], config: &VoiceConfig) -> Result<String, String> {
+    let request = transcription::build_request(wav, config, screen, &data::omlx_settings())
         .map_err(|error| error.to_string())?;
+    let (status, body) = send(Service::Transcription, request).await?;
+    transcription::parse_response(status, &body).map_err(|error| error.to_string())
+}
+
+/// Without a text the model only gets ready for one.
+async fn ask_editor(
+    text: Option<&str>,
+    screen: &[String],
+    config: &Config,
+) -> Result<String, String> {
+    let settings = data::omlx_settings();
+    let request = polish::build_request(text, screen, &config.voice, &config.quick_ask, &settings)
+        .map_err(|error| error.to_string())?;
+    let (status, body) = send(Service::Chat, request).await?;
+    polish::parse_response(status, &body, text.unwrap_or_default())
+        .map_err(|error| error.to_string())
+}
+
+/// The reply's status and body, or a message for the user.
+async fn send(service: Service, request: Request) -> Result<(u16, Vec<u8>), String> {
     let mut http = HttpRequest::post(request.url, request.body);
     for (name, value) in request.headers {
         http = http.header(name, value);
     }
     let response = fetch(http).await.map_err(|error| {
         let unreachable = Failure::Unreachable(error.to_string());
-        Service::Transcription.error(unreachable).to_string()
+        service.error(unreachable).to_string()
     })?;
-    transcription::parse_response(response.status(), &response.body)
-        .map_err(|error| error.to_string())
+    Ok((response.status(), response.body.to_vec()))
 }
